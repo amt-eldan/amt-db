@@ -7,9 +7,9 @@
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
-  --font-sans: var(--font-sans);
+  --font-sans: var(--font-heebo), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-geist-mono);
-  --font-heading: var(--font-sans);
+  --font-heading: var(--font-heebo), ui-sans-serif, system-ui, sans-serif;
   --color-sidebar-ring: var(--sidebar-ring);
   --color-sidebar-border: var(--sidebar-border);
   --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
@@ -46,89 +46,195 @@
   --radius-2xl: calc(var(--radius) * 1.8);
   --radius-3xl: calc(var(--radius) * 2.2);
   --radius-4xl: calc(var(--radius) * 2.6);
+  --animate-skeleton: skeleton 2s -1s infinite linear;
+  --animate-caret-blink: 1s ease-out infinite caret-blink;
+  --animate-toast-success-odd: toast-success-odd 0.32s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-toast-success-even: toast-success-even 0.32s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-toast-error-odd: toast-error-odd 0.28s cubic-bezier(0.5, 1, 0.89, 1);
+  --animate-toast-error-even: toast-error-even 0.28s cubic-bezier(0.5, 1, 0.89, 1);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-warning: var(--warning);
+  --color-success-foreground: var(--success-foreground);
+  --color-success: var(--success);
+  --color-info-foreground: var(--info-foreground);
+  --color-info: var(--info);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-brand: var(--brand);
+  --color-brand-foreground: var(--brand-foreground);
+  --color-chart-sales: var(--chart-sales);
+  --color-chart-profit: var(--chart-profit);
+  @keyframes skeleton {
+  to {
+    background-position: -200% 0;
+    }
+  }
+  @keyframes caret-blink {
+  0%, 70%, to {
+    opacity: 1;
+    }
+  20%, 50% {
+    opacity: 0;
+    }
+  }
+  @keyframes toast-success-odd {
+  0% {
+    scale: 1;
+    }
+  30% {
+    scale: 1.025;
+    }
+  60% {
+    scale: 0.99;
+    }
+  100% {
+    scale: 1;
+    }
+  }
+  @keyframes toast-error-odd {
+  0% {
+    translate: 0 0;
+    }
+  25% {
+    translate: -3px 0;
+    }
+  50% {
+    translate: 3px 0;
+    }
+  75% {
+    translate: -3px 0;
+    }
+  100% {
+    translate: 0 0;
+    }
+  }
+  @keyframes toast-success-even {
+  0% {
+    scale: 1;
+    }
+  30% {
+    scale: 1.025;
+    }
+  60% {
+    scale: 0.99;
+    }
+  100% {
+    scale: 1;
+    }
+  }
+  @keyframes toast-error-even {
+  0% {
+    translate: 0 0;
+    }
+  25% {
+    translate: -3px 0;
+    }
+  50% {
+    translate: 3px 0;
+    }
+  75% {
+    translate: -3px 0;
+    }
+  100% {
+    translate: 0 0;
+    }
+  }
 }
 
+/* AMT brand: deep "circuit" blue with a cyan accent, on cool-tinted neutrals.
+   Status hues (success / warning / info / destructive) stay the standard coss
+   ones so badges and alerts read the same everywhere. */
 :root {
-  --background: oklch(1 0 0);
-  --foreground: oklch(0.145 0 0);
-  --card: oklch(1 0 0);
-  --card-foreground: oklch(0.145 0 0);
-  --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.145 0 0);
-  --primary: oklch(0.205 0 0);
-  --primary-foreground: oklch(0.985 0 0);
-  --secondary: oklch(0.97 0 0);
-  --secondary-foreground: oklch(0.205 0 0);
-  --muted: oklch(0.97 0 0);
-  --muted-foreground: oklch(0.556 0 0);
-  --accent: oklch(0.97 0 0);
-  --accent-foreground: oklch(0.205 0 0);
-  --destructive: oklch(0.577 0.245 27.325);
-  --border: oklch(0.922 0 0);
-  --input: oklch(0.922 0 0);
-  --ring: oklch(0.708 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  /* Dashboard series colours. Two hues, one per measure, assigned in fixed order
-     and never cycled. The same pair in both themes on purpose: it was checked
-     against the light and the dark surface (lightness band, chroma, CVD
-     separation for deutan/protan/tritan, contrast) and passes on both, so
-     flipping to lighter steps in the dark theme would only lose the guarantee. */
-  --chart-sales: #9333ea;
-  --chart-profit: #15803d;
   --radius: 0.625rem;
-  --sidebar: oklch(0.985 0 0);
-  --sidebar-foreground: oklch(0.145 0 0);
-  --sidebar-primary: oklch(0.205 0 0);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.97 0 0);
-  --sidebar-accent-foreground: oklch(0.205 0 0);
-  --sidebar-border: oklch(0.922 0 0);
-  --sidebar-ring: oklch(0.708 0 0);
+  --background: oklch(0.985 0.003 250);
+  --foreground: oklch(0.21 0.03 262);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.03 262);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.03 262);
+  --primary: oklch(0.49 0.2 262);
+  --primary-foreground: oklch(0.985 0.005 250);
+  --brand: oklch(0.49 0.2 262);
+  --brand-foreground: oklch(0.985 0.005 250);
+  --secondary: oklch(0.955 0.01 255);
+  --secondary-foreground: oklch(0.26 0.04 262);
+  --muted: oklch(0.962 0.007 255);
+  --muted-foreground: oklch(0.52 0.025 260);
+  --accent: oklch(0.955 0.012 255);
+  --accent-foreground: oklch(0.26 0.04 262);
+  --destructive: oklch(0.6 0.22 25);
+  --destructive-foreground: var(--color-red-700);
+  --info: var(--color-sky-500);
+  --info-foreground: var(--color-sky-700);
+  --success: var(--color-emerald-500);
+  --success-foreground: var(--color-emerald-700);
+  --warning: var(--color-amber-500);
+  --warning-foreground: var(--color-amber-700);
+  --border: oklch(0.915 0.01 255);
+  --input: oklch(0.89 0.012 255);
+  --ring: oklch(0.62 0.17 258);
+  --chart-1: oklch(0.49 0.2 262);
+  --chart-2: oklch(0.7 0.13 215);
+  --chart-3: oklch(0.6 0.15 160);
+  --chart-4: oklch(0.75 0.15 75);
+  --chart-5: oklch(0.6 0.2 25);
+  /* Dashboard series colours: one hue per measure, fixed order, never cycled.
+     Blue vs. green differ in both hue and lightness, so the pair stays apart
+     under deutan / protan / tritan simulation, on the light and dark surface. */
+  --chart-sales: #2f5bea;
+  --chart-profit: #0f8a5f;
+  --sidebar: oklch(0.2 0.045 264);
+  --sidebar-foreground: oklch(0.88 0.02 255);
+  --sidebar-primary: oklch(0.62 0.17 258);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(1 0 0 / 8%);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(1 0 0 / 8%);
+  --sidebar-ring: oklch(0.62 0.17 258);
 }
 
 .dark {
-  --background: oklch(0.145 0 0);
-  --foreground: oklch(0.985 0 0);
-  --card: oklch(0.205 0 0);
-  --card-foreground: oklch(0.985 0 0);
-  --popover: oklch(0.205 0 0);
-  --popover-foreground: oklch(0.985 0 0);
-  --primary: oklch(0.922 0 0);
-  --primary-foreground: oklch(0.205 0 0);
-  --secondary: oklch(0.269 0 0);
-  --secondary-foreground: oklch(0.985 0 0);
-  --muted: oklch(0.269 0 0);
-  --muted-foreground: oklch(0.708 0 0);
-  --accent: oklch(0.269 0 0);
-  --accent-foreground: oklch(0.985 0 0);
-  --destructive: oklch(0.704 0.191 22.216);
-  --border: oklch(1 0 0 / 10%);
-  --input: oklch(1 0 0 / 15%);
-  --ring: oklch(0.556 0 0);
-  --chart-1: oklch(0.87 0 0);
-  --chart-2: oklch(0.556 0 0);
-  --chart-3: oklch(0.439 0 0);
-  --chart-4: oklch(0.371 0 0);
-  --chart-5: oklch(0.269 0 0);
-  /* Dashboard series colours. Two hues, one per measure, assigned in fixed order
-     and never cycled. The same pair in both themes on purpose: it was checked
-     against the light and the dark surface (lightness band, chroma, CVD
-     separation for deutan/protan/tritan, contrast) and passes on both, so
-     flipping to lighter steps in the dark theme would only lose the guarantee. */
-  --chart-sales: #9333ea;
-  --chart-profit: #15803d;
-  --sidebar: oklch(0.205 0 0);
-  --sidebar-foreground: oklch(0.985 0 0);
-  --sidebar-primary: oklch(0.488 0.243 264.376);
-  --sidebar-primary-foreground: oklch(0.985 0 0);
-  --sidebar-accent: oklch(0.269 0 0);
-  --sidebar-accent-foreground: oklch(0.985 0 0);
-  --sidebar-border: oklch(1 0 0 / 10%);
-  --sidebar-ring: oklch(0.556 0 0);
+  --background: oklch(0.16 0.02 262);
+  --foreground: oklch(0.96 0.005 255);
+  --card: oklch(0.2 0.025 262);
+  --card-foreground: oklch(0.96 0.005 255);
+  --popover: oklch(0.22 0.025 262);
+  --popover-foreground: oklch(0.96 0.005 255);
+  --primary: oklch(0.64 0.17 258);
+  --primary-foreground: oklch(0.99 0 0);
+  --brand: oklch(0.64 0.17 258);
+  --brand-foreground: oklch(0.99 0 0);
+  --secondary: oklch(0.27 0.03 262);
+  --secondary-foreground: oklch(0.96 0.005 255);
+  --muted: oklch(0.25 0.025 262);
+  --muted-foreground: oklch(0.7 0.02 258);
+  --accent: oklch(0.27 0.03 262);
+  --accent-foreground: oklch(0.96 0.005 255);
+  --destructive: oklch(0.65 0.2 22);
+  --destructive-foreground: var(--color-red-400);
+  --info: var(--color-sky-500);
+  --info-foreground: var(--color-sky-400);
+  --success: var(--color-emerald-500);
+  --success-foreground: var(--color-emerald-400);
+  --warning: var(--color-amber-500);
+  --warning-foreground: var(--color-amber-400);
+  --border: oklch(1 0 0 / 9%);
+  --input: oklch(1 0 0 / 13%);
+  --ring: oklch(0.64 0.17 258);
+  --chart-1: oklch(0.64 0.17 258);
+  --chart-2: oklch(0.75 0.12 215);
+  --chart-3: oklch(0.7 0.14 160);
+  --chart-4: oklch(0.8 0.14 75);
+  --chart-5: oklch(0.68 0.19 25);
+  --chart-sales: #2f5bea;
+  --chart-profit: #0f8a5f;
+  --sidebar: oklch(0.14 0.025 264);
+  --sidebar-foreground: oklch(0.85 0.02 255);
+  --sidebar-primary: oklch(0.64 0.17 258);
+  --sidebar-primary-foreground: oklch(0.99 0 0);
+  --sidebar-accent: oklch(1 0 0 / 7%);
+  --sidebar-accent-foreground: oklch(0.99 0 0);
+  --sidebar-border: oklch(1 0 0 / 7%);
+  --sidebar-ring: oklch(0.64 0.17 258);
 }
 
 @layer base {
@@ -137,8 +243,22 @@
   }
   body {
     @apply bg-background text-foreground;
+    font-feature-settings: "tnum" 0;
   }
   html {
     @apply font-sans;
   }
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 22%, transparent);
+  }
+}
+
+@utility tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Thin, quiet scrollbars inside panels and tables. */
+@utility scrollbar-thin {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--foreground) 18%, transparent) transparent;
 }

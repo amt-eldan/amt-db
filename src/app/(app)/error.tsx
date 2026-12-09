@@ -1,7 +1,15 @@
 "use client";
 
+import { RefreshCw, ServerCrash } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 
 export default function ErrorPage({
   error,
@@ -11,19 +19,27 @@ export default function ErrorPage({
   reset: () => void;
 }) {
   return (
-    <Card className="max-w-md mx-auto mt-12">
-      <CardContent className="py-8 text-center flex flex-col gap-4">
-        <p className="text-lg font-semibold">אירעה שגיאה</p>
-        <p className="text-sm text-muted-foreground">
+    <Empty className="mt-12 rounded-2xl border border-dashed">
+      <EmptyHeader>
+        <EmptyMedia variant="icon">
+          <ServerCrash />
+        </EmptyMedia>
+        <EmptyTitle>אירעה שגיאה</EmptyTitle>
+        <EmptyDescription>
           לא הצלחנו לטעון את הנתונים. ייתכן שיש בעיה בחיבור למסד הנתונים.
-        </p>
+        </EmptyDescription>
+      </EmptyHeader>
+      <EmptyContent>
+        <Button onClick={reset}>
+          <RefreshCw />
+          נסה שוב
+        </Button>
         {error.digest && (
           <p className="text-xs text-muted-foreground" dir="ltr">
             {error.digest}
           </p>
         )}
-        <Button onClick={reset}>נסה שוב</Button>
-      </CardContent>
-    </Card>
+      </EmptyContent>
+    </Empty>
   );
 }

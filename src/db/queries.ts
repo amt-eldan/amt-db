@@ -1041,3 +1041,29 @@ export async function getReferenceRates(): Promise<Record<string, number>> {
   }
   return out;
 }
+
+// ---------------------------------------------------------------------------
+// Navigation badges
+// ---------------------------------------------------------------------------
+
+export type NavCounts = { stagedOrders: number; stagedCourier: number; unhandledMail: number };
+
+/**
+ * The three "waiting for you" counts the sidebar shows next to its links. Three
+ * count(*) queries — cheap enough to run on every layout render.
+ */
+export async function getNavCounts(): Promise<NavCounts> {
+  const [staged, courier, mail] = await Promise.all([
+    db.select({ n: sql<number>`count(*)::int` }).from(stagedOrders),
+    db.select({ n: sql<number>`count(*)::int` }).from(stagedCourierInvoices),
+    db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(mailUpdates)
+      .where(isNull(mailUpdates.handledAt)),
+  ]);
+  return {
+    stagedOrders: staged[0]?.n ?? 0,
+    stagedCourier: courier[0]?.n ?? 0,
+    unhandledMail: mail[0]?.n ?? 0,
+  };
+}
