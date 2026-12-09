@@ -18,11 +18,11 @@ export function ReceivedDate({
   line: Pick<LineRow, "orderDate" | "receivedDate">;
 }) {
   return (
-    <span className="flex flex-col items-start gap-0.5">
-      <bdi dir="ltr">{formatDate(line.receivedDate)}</bdi>
+    <span className="flex flex-col items-start gap-1">
+      <bdi dir="ltr" className="tabular-nums">{formatDate(line.receivedDate)}</bdi>
       {line.orderDate === null && (
         <span
-          className="text-xs text-muted-foreground"
+          className="rounded-sm bg-muted px-1 py-px text-[11px] leading-tight text-muted-foreground"
           title="במסמך לא הופיע תאריך הזמנה — מוצג מועד הקליטה למערכת"
         >
           לפי קליטה

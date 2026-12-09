@@ -2,20 +2,24 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { MailSearch } from "lucide-react";
+import { AlertTriangle, MailSearch } from "lucide-react";
 import { toast } from "sonner";
 import { syncBolAction } from "@/app/actions/bol-sync";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
-  DialogContent,
+  DialogClose,
   DialogDescription,
   DialogFooter,
   DialogHeader,
+  DialogPanel,
+  DialogPopup,
   DialogTitle,
 } from "@/components/ui/dialog";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { BolSyncSummary } from "@/lib/bol-sync";
+import { cn } from "@/lib/utils";
 
 /**
  * Asks the mailbox, now, whether a tracking number arrived for any open line that
@@ -54,73 +58,125 @@ export function BolSyncButton({ configured }: { configured: boolean }) {
 
   if (!configured) {
     return (
-      <Button variant="outline" size="sm" disabled title="הגישה לתיבת המייל לא מוגדרת בשרת">
-        <MailSearch className="size-4" />
-        סנכרון שטרי מטען
-      </Button>
+      <Tooltip>
+        {/* A span carries the tooltip: a disabled button fires no pointer events. */}
+        <TooltipTrigger render={<span tabIndex={0} className="inline-flex" />}>
+          <Button variant="outline" disabled>
+            <MailSearch />
+            סנכרון שטרי מטען
+          </Button>
+        </TooltipTrigger>
+        <TooltipPopup>הגישה לתיבת המייל לא מוגדרת בשרת</TooltipPopup>
+      </Tooltip>
     );
   }
 
   return (
     <>
-      <Button variant="outline" size="sm" onClick={run} disabled={pending}>
-        <MailSearch className="size-4" />
+      <Button variant="outline" onClick={run} loading={pending}>
+        <MailSearch />
         {pending ? "סורק את התיבה..." : "סנכרון שטרי מטען"}
       </Button>
 
       <Dialog open={summary !== null} onOpenChange={(open) => !open && setSummary(null)}>
-        <DialogContent className="max-w-2xl">
+        <DialogPopup className="max-w-2xl">
           <DialogHeader>
-            <DialogTitle>סנכרון שטרי מטען</DialogTitle>
-            <DialogDescription>{summary && describe(summary)}</DialogDescription>
+            <div className="flex items-center gap-3">
+              <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/8 text-primary dark:bg-primary/16">
+                <MailSearch className="size-5" />
+              </span>
+              <div>
+                <DialogTitle>סנכרון שטרי מטען</DialogTitle>
+                <DialogDescription className="mt-1">{summary && describe(summary)}</DialogDescription>
+              </div>
+            </div>
           </DialogHeader>
 
-          {summary && summary.review.length > 0 && (
-            <div className="flex flex-col gap-2 max-h-80 overflow-y-auto">
-              <p className="text-sm font-medium">דורש בדיקה ידנית</p>
-              {summary.review.map((item) => (
-                <div
-                  key={`${item.lineId}-${item.bol}`}
-                  className="rounded-md border p-2 text-sm flex flex-col gap-1"
-                >
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-medium">{item.orderNumber}</span>
-                    <span className="text-muted-foreground">{item.customer}</span>
-                    {item.carrier && <Badge variant="secondary">{item.carrier}</Badge>}
-                    <Badge variant="outline">
-                      ודאות <bdi dir="ltr">{item.confidence.toFixed(2)}</bdi>
-                    </Badge>
-                  </div>
-                  <p className="text-muted-foreground" dir="rtl">
-                    נמצא <bdi dir="ltr">{item.bol}</bdi>
-                    {item.poNumber && (
-                      <>
-                        {" · הזמנת רכש "}
-                        <bdi dir="ltr">{item.poNumber}</bdi>
-                      </>
-                    )}
-                  </p>
-                  <p className="text-xs text-muted-foreground">{item.reason}</p>
-                </div>
-              ))}
-            </div>
-          )}
+          {summary && (
+            <DialogPanel className="flex flex-col gap-4">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                <Figure label="נכתבו" value={summary.written} highlight={summary.written > 0} />
+                <Figure label="שורות בלי שטר" value={summary.worklist} />
+                <Figure label="מיילים נקראו" value={summary.mailsRead} />
+                <Figure label="לבדיקה" value={summary.review.length} warn={summary.review.length > 0} />
+              </div>
 
-          {summary?.truncated && (
-            <p className="text-xs text-muted-foreground">
-              הריצה נעצרה כשנגמר לה הזמן ולא כיסתה את כל השורות. אפשר ללחוץ שוב — מה שנכתב כבר לא
-              יסרק מחדש.
-            </p>
+              {summary.review.length > 0 && (
+                <div className="flex flex-col gap-2">
+                  <p className="flex items-center gap-1.5 text-sm font-medium">
+                    <AlertTriangle className="size-4 text-warning" />
+                    דורש בדיקה ידנית
+                  </p>
+                  {summary.review.map((item) => (
+                    <div
+                      key={`${item.lineId}-${item.bol}`}
+                      className="flex flex-col gap-1.5 rounded-xl border bg-card p-3 text-sm shadow-xs/5"
+                    >
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-medium" dir="ltr">{item.orderNumber}</span>
+                        <span className="text-muted-foreground">{item.customer}</span>
+                        {item.carrier && <Badge variant="secondary">{item.carrier}</Badge>}
+                        <Badge variant="outline" className="ms-auto">
+                          ודאות <bdi dir="ltr" className="tabular-nums">{item.confidence.toFixed(2)}</bdi>
+                        </Badge>
+                      </div>
+                      <p className="text-muted-foreground" dir="rtl">
+                        נמצא <bdi dir="ltr" className="font-mono text-foreground">{item.bol}</bdi>
+                        {item.poNumber && (
+                          <>
+                            {" · הזמנת רכש "}
+                            <bdi dir="ltr">{item.poNumber}</bdi>
+                          </>
+                        )}
+                      </p>
+                      <p className="text-xs text-muted-foreground">{item.reason}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {summary.truncated && (
+                <p className="rounded-lg bg-warning/8 px-3 py-2 text-xs text-warning-foreground">
+                  הריצה נעצרה כשנגמר לה הזמן ולא כיסתה את כל השורות. אפשר ללחוץ שוב — מה שנכתב כבר לא
+                  יסרק מחדש.
+                </p>
+              )}
+            </DialogPanel>
           )}
 
           <DialogFooter>
-            <Button variant="outline" size="sm" onClick={() => setSummary(null)}>
-              סגור
-            </Button>
+            <DialogClose render={<Button variant="outline" />}>סגור</DialogClose>
           </DialogFooter>
-        </DialogContent>
+        </DialogPopup>
       </Dialog>
     </>
+  );
+}
+
+function Figure({
+  label,
+  value,
+  highlight,
+  warn,
+}: {
+  label: string;
+  value: number;
+  highlight?: boolean;
+  warn?: boolean;
+}) {
+  return (
+    <div className="rounded-xl border bg-muted/40 px-3 py-2.5">
+      <p
+        className={cn(
+          "font-heading text-xl font-bold tabular-nums",
+          highlight && "text-success-foreground",
+          warn && "text-warning-foreground",
+        )}
+      >
+        {value}
+      </p>
+      <p className="text-xs text-muted-foreground">{label}</p>
+    </div>
   );
 }
 

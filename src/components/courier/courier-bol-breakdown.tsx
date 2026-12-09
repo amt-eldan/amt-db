@@ -1,9 +1,16 @@
 "use client";
 
-import { Download } from "lucide-react";
+import { Download, Info, PackageSearch } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardPanel } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
 import {
   Table,
   TableBody,
@@ -69,33 +76,42 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
 
   if (rows.length === 0) {
     return (
-      <Card>
-        <CardContent className="py-12 text-center text-muted-foreground">
-          אין משלוחים להצגה.
-        </CardContent>
-      </Card>
+      <Empty className="rounded-2xl border border-dashed">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <PackageSearch />
+          </EmptyMedia>
+          <EmptyTitle>אין משלוחים להצגה</EmptyTitle>
+          <EmptyDescription>
+            משלוחים יופיעו כאן אחרי שחשבונית בלדר תאושר, או כשהחיפוש יתאים לאחד מהם.
+          </EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   }
 
   return (
-    <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs text-muted-foreground">
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <p className="flex max-w-3xl items-start gap-1.5 text-xs text-pretty text-muted-foreground">
+          <Info className="mt-px size-3.5 shrink-0" />
+          <span>
           שורה לכל שטר מטען, עמודה לכל סעיף חיוב כפי שמופיע בחשבונית. &quot;חיוב יחסי&quot; הוא חלקו
           של שטר המטען מסה&quot;כ החשבונית — כולל חיובים ברמת החשבונית שאינם שייכים למשלוח אחד.
           {breakdown.foreignRows > 0 && ` ${breakdown.foreignRows} שורות במטבע זר לא נכללו בסיכום.`}
+          </span>
         </p>
-        <Button variant="outline" size="sm" className="gap-1" onClick={exportCsv}>
-          <Download className="size-4" />
+        <Button variant="outline" size="sm" onClick={exportCsv}>
+          <Download />
           ייצוא CSV
         </Button>
       </div>
 
       {/* Desktop table */}
-      <div className="hidden md:block rounded-lg border overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
+      <div className="hidden overflow-hidden rounded-2xl border bg-card shadow-xs/5 md:block">
+        <Table className="tabular-nums">
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
               <TableHead>שטר מטען</TableHead>
               <TableHead>חשבונית</TableHead>
               <TableHead>הזמנות</TableHead>
@@ -114,12 +130,12 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
               <TableRow key={row.key}>
                 <TableCell className="whitespace-nowrap">
                   {row.bol ? (
-                    <bdi dir="ltr" className="font-medium">{row.bol}</bdi>
+                    <bdi dir="ltr" className="font-mono text-[13px] font-medium">{row.bol}</bdi>
                   ) : (
                     <span className="text-muted-foreground">ללא שטר מטען</span>
                   )}
                   {row.shipmentDate && (
-                    <span className="block text-xs text-muted-foreground" dir="ltr">
+                    <span className="mt-1 block text-xs text-muted-foreground" dir="ltr">
                       {formatDate(row.shipmentDate)}
                     </span>
                   )}
@@ -127,7 +143,7 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
                 <TableCell className="whitespace-nowrap text-sm">
                   {row.courier} · <bdi dir="ltr">{row.invoiceNumber}</bdi>
                   {row.invoiceDate && (
-                    <span className="block text-xs text-muted-foreground" dir="ltr">
+                    <span className="mt-1 block text-xs text-muted-foreground" dir="ltr">
                       {formatDate(row.invoiceDate)}
                     </span>
                   )}
@@ -140,9 +156,7 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
                       ))}
                     </ul>
                   ) : (
-                    <Badge variant="outline" className="text-amber-600 border-amber-300 font-normal">
-                      לא שויך
-                    </Badge>
+                    <Badge variant="warning">לא שויך</Badge>
                   )}
                 </TableCell>
                 {columns.map((c) => (
@@ -154,13 +168,13 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
                     )}
                   </TableCell>
                 ))}
-                <TableCell dir="ltr" className="text-end whitespace-nowrap font-medium">
+                <TableCell dir="ltr" className="text-end whitespace-nowrap font-semibold">
                   {money(row.amount, row.currency)}
                 </TableCell>
                 <TableCell dir="ltr" className="text-end whitespace-nowrap text-muted-foreground">
                   {percent(row.share)}
                 </TableCell>
-                <TableCell dir="ltr" className="text-end whitespace-nowrap font-medium">
+                <TableCell dir="ltr" className="text-end whitespace-nowrap font-semibold text-primary">
                   {money(row.relative, row.currency)}
                 </TableCell>
               </TableRow>
@@ -168,7 +182,7 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
           </TableBody>
           <TableFooter>
             <TableRow>
-              <TableCell colSpan={3} className="font-medium">
+              <TableCell colSpan={3} className="font-semibold">
                 סה&quot;כ ({rows.length - breakdown.foreignRows} שטרי מטען בשקלים)
               </TableCell>
               {columns.map((c) => (
@@ -189,15 +203,15 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
       </div>
 
       {/* Mobile cards */}
-      <div className="md:hidden flex flex-col gap-2">
+      <div className="flex flex-col gap-2 md:hidden">
         {rows.map((row) => (
-          <Card key={row.key} className="py-3">
-            <CardContent className="px-3 flex flex-col gap-1.5">
+          <Card key={row.key}>
+            <CardPanel className="flex flex-col gap-2 p-4">
               <div className="flex items-center justify-between gap-2">
-                <bdi dir="ltr" className="font-medium truncate">
+                <bdi dir="ltr" className="truncate font-mono text-[13px] font-medium">
                   {row.bol ?? "ללא שטר מטען"}
                 </bdi>
-                <span className="text-sm whitespace-nowrap" dir="ltr">
+                <span className="text-sm font-semibold whitespace-nowrap tabular-nums" dir="ltr">
                   {money(row.relative ?? row.amount, row.currency)}
                 </span>
               </div>
@@ -207,7 +221,7 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
               </div>
               {row.lines.length > 0 && <div className="text-xs">{linesLabel(row)}</div>}
               {columns.some((c) => row.charges[c.key] !== undefined) && (
-                <ul className="text-xs grid grid-cols-2 gap-x-3">
+                <ul className="grid grid-cols-2 gap-x-3 gap-y-0.5 rounded-lg bg-muted/50 p-2 text-xs tabular-nums">
                   {columns
                     .filter((c) => row.charges[c.key] !== undefined)
                     .map((c) => (
@@ -218,7 +232,7 @@ export function CourierBolBreakdown({ breakdown }: { breakdown: BolBreakdown }) 
                     ))}
                 </ul>
               )}
-            </CardContent>
+            </CardPanel>
           </Card>
         ))}
       </div>

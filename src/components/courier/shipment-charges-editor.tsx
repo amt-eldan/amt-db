@@ -38,7 +38,7 @@ export function ChargeSummary({ shipment }: { shipment: CourierShipment }) {
   const totals = chargeTotals(shipment, chargeTolerance(shipment.charges));
   if (shipment.charges.length === 0) return null;
   return (
-    <span className="text-[11px] text-muted-foreground">
+    <span className="text-[11px] text-muted-foreground tabular-nums">
       {shipment.charges.length} חיובים
       {totals.sum !== null && (
         <>
@@ -53,7 +53,7 @@ export function ChargeSummary({ shipment }: { shipment: CourierShipment }) {
         </>
       )}
       {totals.difference !== null && totals.difference !== 0 && (
-        <span className="text-amber-600"> · לא מסתכם</span>
+        <span className="text-warning-foreground"> · לא מסתכם</span>
       )}
     </span>
   );
@@ -86,9 +86,9 @@ export function ShipmentChargesEditor({
   }
 
   return (
-    <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-2">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        <span className="font-medium">פירוט החיובים</span>
+    <div className="flex flex-col gap-2.5 rounded-xl border bg-muted/40 p-3">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs tabular-nums">
+        <span className="font-semibold text-foreground">פירוט החיובים</span>
         {totals.sum !== null && (
           <span className="text-muted-foreground">
             סכום הפירוט: <bdi dir="ltr">{formatILS(totals.sum)}</bdi>
@@ -100,13 +100,13 @@ export function ShipmentChargesEditor({
           </span>
         )}
         {totals.difference !== null && totals.difference !== 0 && (
-          <span className="flex items-center gap-1 text-amber-600">
+          <span className="flex items-center gap-1 text-warning-foreground">
             <TriangleAlert className="size-3.5 shrink-0" />
             הפרש מעלות המשלוח: <bdi dir="ltr">{formatILS(totals.difference)}</bdi>
           </span>
         )}
         {totals.missing > 0 && (
-          <span className="text-amber-600">
+          <span className="text-warning-foreground">
             {totals.missing === 1 ? "חיוב אחד ללא סכום" : `${totals.missing} חיובים ללא סכום`}
           </span>
         )}
@@ -121,15 +121,17 @@ export function ShipmentChargesEditor({
           {charges.map((charge, i) => (
             <li key={i} className="flex items-center gap-1.5">
               <Input
-                className="h-8 flex-1"
+                size="sm"
+                className="flex-1"
                 placeholder="תיאור החיוב"
                 disabled={disabled}
                 value={charge.label}
                 onChange={(e) => set(i, { label: e.target.value })}
               />
               <Input
+                size="sm"
                 dir="ltr"
-                className="h-8 w-24"
+                className="w-24 tabular-nums"
                 inputMode="decimal"
                 disabled={disabled}
                 value={charge.amount ?? ""}
@@ -138,10 +140,11 @@ export function ShipmentChargesEditor({
               <Select
                 value={charge.kind}
                 disabled={disabled}
-                onValueChange={(v) => set(i, { kind: v as CourierChargeKind })}
+                items={CHARGE_KINDS}
+                onValueChange={(v) => v && set(i, { kind: v as CourierChargeKind })}
               >
-                <SelectTrigger className="w-36 shrink-0">
-                  <SelectValue placeholder={KIND_LABELS.get(charge.kind)} />
+                <SelectTrigger size="sm" className="w-36 shrink-0">
+                  <SelectValue>{(v: CourierChargeKind) => KIND_LABELS.get(v)}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   {CHARGE_KINDS.map((kind) => (
@@ -154,8 +157,9 @@ export function ShipmentChargesEditor({
               <Button
                 type="button"
                 variant="ghost"
-                size="icon"
-                className="size-7 shrink-0 text-muted-foreground"
+                size="icon-sm"
+                className="shrink-0 text-muted-foreground hover:text-destructive"
+                aria-label="הסר חיוב"
                 disabled={disabled}
                 onClick={() => onChange(charges.filter((_, idx) => idx !== i))}
               >
@@ -169,8 +173,8 @@ export function ShipmentChargesEditor({
       <Button
         type="button"
         variant="outline"
-        size="sm"
-        className="h-7 self-start gap-1 text-xs"
+        size="xs"
+        className="self-start"
         disabled={disabled}
         onClick={() => onChange([...charges, { ...emptyCharge }])}
       >

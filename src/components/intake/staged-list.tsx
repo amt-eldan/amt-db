@@ -2,24 +2,29 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, FileText, Trash2, X } from "lucide-react";
+import { AlertTriangle, Check, FileScan, Inbox, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { approveStaged, rejectStaged } from "@/app/actions/staged";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -30,6 +35,7 @@ import {
 } from "@/components/ui/table";
 import { formatDate } from "@/lib/format";
 import { customerFromOrderNumber, type StagedPayload } from "@/lib/validation";
+import { ConfirmDialog } from "./confirm-dialog";
 
 export interface StagedItem {
   id: number;
@@ -61,23 +67,22 @@ export function StagedList({
 }) {
   if (items.length === 0 && invalid.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
-        אין הזמנות סרוקות שממתינות לאישור.
-      </div>
+      <Empty className="rounded-2xl border border-dashed py-12">
+        <EmptyHeader>
+          <EmptyMedia variant="icon">
+            <Inbox />
+          </EmptyMedia>
+          <EmptyTitle>אין הזמנות שממתינות</EmptyTitle>
+          <EmptyDescription>אין הזמנות סרוקות שממתינות לאישור.</EmptyDescription>
+        </EmptyHeader>
+      </Empty>
     );
   }
   return (
     <div className="flex flex-col gap-4">
-      {items.length > 0 && (
-        <>
-          <h2 className="text-lg font-semibold">
-            ממתינות לאישור <Badge variant="secondary">{items.length}</Badge>
-          </h2>
-          {items.map((item) => (
-            <StagedCard key={item.id} item={item} />
-          ))}
-        </>
-      )}
+      {items.map((item) => (
+        <StagedCard key={item.id} item={item} />
+      ))}
       {invalid.length > 0 && <InvalidStagedCard items={invalid} />}
     </div>
   );
@@ -102,39 +107,40 @@ function InvalidStagedCard({ items }: { items: InvalidStagedItem[] }) {
   }
 
   return (
-    <Card className="border-destructive/40">
-      <CardHeader className="pb-2">
+    <Card className="border-destructive/30">
+      <CardHeader>
         <CardTitle className="flex items-center gap-2 text-base">
           <AlertTriangle className="size-4 text-destructive" />
           הזמנות ממתינות שלא ניתן להציג
-          <Badge variant="secondary">{items.length}</Badge>
+          <Badge variant="error">{items.length}</Badge>
         </CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2">
-        <p className="text-xs text-muted-foreground">
+        <CardDescription>
           המבנה של הרשומות האלה לא מזוהה, ולכן אי אפשר לאשר אותן מכאן. יש לקלוט את ההזמנה ידנית
           ולמחוק את הרשומה.
-        </p>
-        {items.map((item) => (
-          <div key={item.id} className="flex items-center justify-between gap-2 border-t pt-2 text-sm">
-            <span>
-              <span className="text-muted-foreground">#{item.id}</span> · נקלט{" "}
-              {formatDate(item.createdAt.toISOString().slice(0, 10))}
-              <span className="block text-xs text-destructive">{item.reason}</span>
-            </span>
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1 text-destructive"
-              disabled={pending}
-              onClick={() => dismiss(item.id)}
-            >
-              <Trash2 className="size-3.5" />
-              מחק
-            </Button>
-          </div>
-        ))}
-      </CardContent>
+        </CardDescription>
+      </CardHeader>
+      <CardPanel>
+        <ul className="divide-y rounded-xl border">
+          {items.map((item) => (
+            <li key={item.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+              <span className="min-w-0">
+                <span className="text-muted-foreground tabular-nums">#{item.id}</span> · נקלט{" "}
+                <span className="tabular-nums">{formatDate(item.createdAt.toISOString().slice(0, 10))}</span>
+                <span className="block truncate text-xs text-destructive-foreground">{item.reason}</span>
+              </span>
+              <Button
+                variant="destructive-outline"
+                size="sm"
+                disabled={pending}
+                onClick={() => dismiss(item.id)}
+              >
+                <Trash2 />
+                מחק
+              </Button>
+            </li>
+          ))}
+        </ul>
+      </CardPanel>
     </Card>
   );
 }
@@ -194,16 +200,18 @@ function StagedCard({ item }: { item: StagedItem }) {
   }
 
   return (
-    <Card className="border-amber-300/60 bg-amber-50/30 dark:bg-amber-950/10">
-      <CardHeader className="pb-2">
+    <Card className="overflow-hidden">
+      <CardHeader className="border-b bg-muted/30">
         <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <FileText className="size-4 text-muted-foreground" />
-          <bdi dir="ltr">{payload.orderNumber}</bdi>
-          <span className="text-muted-foreground font-normal">·</span>
+          <span className="flex size-8 items-center justify-center rounded-lg bg-primary/8 text-primary dark:bg-primary/16">
+            <FileScan className="size-4" />
+          </span>
+          <bdi dir="ltr" className="font-mono">{payload.orderNumber}</bdi>
+          <span className="font-normal text-muted-foreground">·</span>
           {payload.customer.trim() ? (
             <span>{payload.customer}</span>
           ) : (
-            <span className="font-normal text-amber-600">לקוח לא זוהה</span>
+            <span className="font-normal text-warning-foreground">לקוח לא זוהה</span>
           )}
           <Badge variant="outline">{FORMAT_LABELS[payload.sourceFormat] ?? payload.sourceFormat}</Badge>
           {payload.sourceFile && (
@@ -212,25 +220,29 @@ function StagedCard({ item }: { item: StagedItem }) {
             </Badge>
           )}
         </CardTitle>
+        <CardDescription>
+          נקלט <span className="tabular-nums">{formatDate(item.createdAt.toISOString().slice(0, 10))}</span>{" "}
+          · <span className="tabular-nums">{payload.lines.length}</span> שורות. אפשר לתקן כל שדה לפני האישור.
+        </CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardPanel className="flex flex-col gap-5 pt-5">
         {item.warnings.length > 0 && (
-          <div className="rounded-md border border-amber-400/60 bg-amber-100/50 p-3 dark:bg-amber-950/30">
-            <p className="flex items-center gap-1.5 text-sm font-medium text-amber-800 dark:text-amber-200">
-              <AlertTriangle className="size-4 shrink-0" />
-              דורש בדיקה לפני אישור
-            </p>
-            <ul className="mt-1 list-disc space-y-0.5 ps-5 text-xs text-amber-900 dark:text-amber-100">
-              {item.warnings.map((warning, i) => (
-                <li key={i}>{warning}</li>
-              ))}
-            </ul>
-          </div>
+          <Alert variant="warning">
+            <AlertTriangle />
+            <AlertTitle>דורש בדיקה לפני אישור</AlertTitle>
+            <AlertDescription>
+              <ul className="list-disc space-y-0.5 ps-4">
+                {item.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">לקוח</Label>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+          <Field>
+            <FieldLabel>לקוח</FieldLabel>
             <Input
               value={payload.customer}
               onChange={(e) => setHeader("customer", e.target.value)}
@@ -238,33 +250,33 @@ function StagedCard({ item }: { item: StagedItem }) {
               aria-invalid={!customerFilled}
             />
             {!customerFilled && (
-              <p className="text-xs text-amber-600">
+              <FieldDescription className="text-warning-foreground">
                 יש להזין את שם הלקוח שהוציא את ההזמנה (לא שם החברה שלנו) לפני אישור.
-              </p>
+              </FieldDescription>
             )}
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">מספר הזמנה</Label>
+          </Field>
+          <Field>
+            <FieldLabel>מספר הזמנה</FieldLabel>
             <Input
               dir="ltr"
               value={payload.orderNumber}
               onChange={(e) => setOrderNumber(e.target.value)}
             />
-          </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">תאריך הזמנה</Label>
+          </Field>
+          <Field>
+            <FieldLabel>תאריך הזמנה</FieldLabel>
             <Input
               dir="ltr"
               type="date"
               value={payload.orderDate ?? ""}
               onChange={(e) => setHeader("orderDate", e.target.value || null)}
             />
-          </div>
+          </Field>
         </div>
 
-        <div className="rounded-lg border bg-background overflow-x-auto">
+        <div className="overflow-hidden rounded-xl border">
           <Table>
-            <TableHeader>
+            <TableHeader className="bg-muted/50">
               <TableRow>
                 <TableHead>P/N</TableHead>
                 <TableHead>מק&quot;ט</TableHead>
@@ -276,28 +288,29 @@ function StagedCard({ item }: { item: StagedItem }) {
             </TableHeader>
             <TableBody>
               {payload.lines.map((line, i) => (
-                <TableRow key={i}>
-                  <TableCell>
-                    <Input dir="ltr" className="h-8" value={line.pn ?? ""} onChange={(e) => setLine(i, "pn", e.target.value)} />
+                <TableRow key={i} className="hover:bg-transparent">
+                  <TableCell className="p-1.5">
+                    <Input dir="ltr" size="sm" className="font-mono" value={line.pn ?? ""} onChange={(e) => setLine(i, "pn", e.target.value)} />
                   </TableCell>
-                  <TableCell>
-                    <Input dir="ltr" className="h-8" value={line.sku ?? ""} onChange={(e) => setLine(i, "sku", e.target.value)} />
+                  <TableCell className="p-1.5">
+                    <Input dir="ltr" size="sm" value={line.sku ?? ""} onChange={(e) => setLine(i, "sku", e.target.value)} />
                   </TableCell>
-                  <TableCell>
-                    <Input dir="ltr" className="h-8" inputMode="decimal" value={line.qty ?? ""} onChange={(e) => setLine(i, "qty", e.target.value)} />
+                  <TableCell className="p-1.5">
+                    <Input dir="ltr" size="sm" className="tabular-nums" inputMode="decimal" value={line.qty ?? ""} onChange={(e) => setLine(i, "qty", e.target.value)} />
                   </TableCell>
-                  <TableCell>
-                    <Input dir="ltr" className="h-8" inputMode="decimal" value={line.unitPrice ?? ""} onChange={(e) => setLine(i, "unitPrice", e.target.value)} />
+                  <TableCell className="p-1.5">
+                    <Input dir="ltr" size="sm" className="tabular-nums" inputMode="decimal" value={line.unitPrice ?? ""} onChange={(e) => setLine(i, "unitPrice", e.target.value)} />
                   </TableCell>
-                  <TableCell>
-                    <Input dir="ltr" className="h-8" type="date" value={line.contractDueDate ?? ""} onChange={(e) => setLine(i, "contractDueDate", e.target.value)} />
+                  <TableCell className="p-1.5">
+                    <Input dir="ltr" size="sm" type="date" value={line.contractDueDate ?? ""} onChange={(e) => setLine(i, "contractDueDate", e.target.value)} />
                   </TableCell>
-                  <TableCell>
+                  <TableCell className="p-1.5">
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
-                      className="size-7 text-muted-foreground"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      aria-label="הסר שורה"
                       onClick={() =>
                         setPayload((prev) => ({
                           ...prev,
@@ -306,7 +319,7 @@ function StagedCard({ item }: { item: StagedItem }) {
                       }
                       disabled={payload.lines.length === 1}
                     >
-                      <Trash2 className="size-3.5" />
+                      <Trash2 />
                     </Button>
                   </TableCell>
                 </TableRow>
@@ -314,65 +327,48 @@ function StagedCard({ item }: { item: StagedItem }) {
             </TableBody>
           </Table>
         </div>
+      </CardPanel>
+      <CardFooter className="justify-end gap-2 border-t bg-muted/40 py-3 in-[[data-slot=card]:has(>[data-slot=card-panel])]:pt-3">
+        <Button variant="destructive-outline" disabled={pending} onClick={() => setRejecting(true)}>
+          <X />
+          דחה
+        </Button>
+        <Button
+          loading={pending}
+          disabled={pending || !customerFilled}
+          onClick={() => approve(false)}
+        >
+          <Check />
+          אשר והוסף למעקב
+        </Button>
+      </CardFooter>
 
-        <div className="flex items-center justify-between">
-          <span className="text-xs text-muted-foreground">
-            נקלט: {formatDate(item.createdAt.toISOString().slice(0, 10))}
-          </span>
-          <div className="flex gap-2">
-            <Button variant="outline" className="gap-1 text-destructive" disabled={pending} onClick={() => setRejecting(true)}>
-              <X className="size-4" />
-              דחה
-            </Button>
-            <Button
-              className="gap-1"
-              disabled={pending || !customerFilled}
-              onClick={() => approve(false)}
-            >
-              <Check className="size-4" />
-              {pending ? "שומר..." : "אשר והוסף למעקב"}
-            </Button>
-          </div>
-        </div>
-      </CardContent>
+      <ConfirmDialog
+        open={rejecting}
+        onOpenChange={setRejecting}
+        title="דחיית הזמנה סרוקה"
+        description={
+          <>
+            לדחות ולמחוק את הזמנה <bdi dir="ltr">{payload.orderNumber}</bdi> של{" "}
+            {payload.customer}? הפעולה אינה הפיכה.
+          </>
+        }
+        confirmLabel="דחה ומחק"
+        destructive
+        onConfirm={reject}
+      />
 
-      <AlertDialog open={rejecting} onOpenChange={setRejecting}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>דחיית הזמנה סרוקה</AlertDialogTitle>
-            <AlertDialogDescription>
-              לדחות ולמחוק את הזמנה <bdi dir="ltr">{payload.orderNumber}</bdi> של{" "}
-              {payload.customer}? הפעולה אינה הפיכה.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction onClick={reject} className="bg-destructive text-white hover:bg-destructive/90">
-              דחה ומחק
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-
-      <AlertDialog open={!!duplicatePrompt} onOpenChange={(open) => !open && setDuplicatePrompt(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>הזמנה כפולה</AlertDialogTitle>
-            <AlertDialogDescription>{duplicatePrompt} — לאשר בכל זאת?</AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setDuplicatePrompt(null);
-                approve(true);
-              }}
-            >
-              אשר בכל זאת
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!duplicatePrompt}
+        onOpenChange={(open) => !open && setDuplicatePrompt(null)}
+        title="הזמנה כפולה"
+        description={<>{duplicatePrompt} — לאשר בכל זאת?</>}
+        confirmLabel="אשר בכל זאת"
+        onConfirm={() => {
+          setDuplicatePrompt(null);
+          approve(true);
+        }}
+      />
     </Card>
   );
 }

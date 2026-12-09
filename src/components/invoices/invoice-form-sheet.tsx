@@ -5,21 +5,22 @@ import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createSupplierInvoice, updateSupplierInvoice } from "@/app/actions/invoices";
 import { Button } from "@/components/ui/button";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Select,
-  SelectContent,
   SelectItem,
+  SelectPopup,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import {
   Sheet,
-  SheetContent,
   SheetDescription,
   SheetFooter,
   SheetHeader,
+  SheetPanel,
+  SheetPopup,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -58,7 +59,7 @@ export function InvoiceFormSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent side="left" className="w-full sm:max-w-md overflow-y-auto">
+      <SheetPopup side="left" variant="inset" className="sm:max-w-lg">
         {open && (
           <InvoiceForm
             key={invoice?.id ?? "new"}
@@ -67,7 +68,7 @@ export function InvoiceFormSheet({
             onClose={onClose}
           />
         )}
-      </SheetContent>
+      </SheetPopup>
     </Sheet>
   );
 }
@@ -117,9 +118,19 @@ function InvoiceForm({
     });
   }
 
+  // Labels for the closed selects: Base UI shows the raw value unless it is
+  // given the item list.
+  const orderItems = [
+    { value: NO_ORDER, label: "ללא הזמנה" },
+    ...orders.map((o) => ({
+      value: String(o.id),
+      label: `${o.orderNumber} · ${o.customerName}${o.orderDate ? ` · ${formatDate(o.orderDate)}` : ""}`,
+    })),
+  ];
+
   return (
     <>
-      <SheetHeader>
+      <SheetHeader className="border-b">
         <SheetTitle>{invoice ? "עריכת חשבונית ספק" : "חשבונית ספק חדשה"}</SheetTitle>
         <SheetDescription>
           {invoice
@@ -128,92 +139,97 @@ function InvoiceForm({
         </SheetDescription>
       </SheetHeader>
 
-      <div className="grid grid-cols-2 gap-3 px-4 pb-4">
-        <Field label="ספק" full>
-          <Input value={form.supplier ?? ""} onChange={(e) => set("supplier", e.target.value)} />
-        </Field>
-        <Field label="מספר חשבונית">
-          <Input
-            dir="ltr"
-            value={form.invoiceNumber ?? ""}
-            onChange={(e) => set("invoiceNumber", e.target.value)}
-          />
-        </Field>
-        <Field label="תאריך חשבונית">
-          <Input
-            dir="ltr"
-            type="date"
-            value={form.invoiceDate ?? ""}
-            onChange={(e) => set("invoiceDate", e.target.value)}
-          />
-        </Field>
-        <Field label="סכום">
-          <Input
-            dir="ltr"
-            inputMode="decimal"
-            value={form.amount ?? ""}
-            onChange={(e) => set("amount", e.target.value)}
-          />
-        </Field>
-        <Field label="מטבע">
-          <Select value={form.currency ?? "ILS"} onValueChange={(v) => set("currency", v)}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {CURRENCIES.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {c}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="הזמנת רכש (PO)" full>
-          <Input
-            dir="ltr"
-            value={form.poNumber ?? ""}
-            onChange={(e) => set("poNumber", e.target.value)}
-          />
-        </Field>
-        <Field label="הזמנה מקושרת" full>
-          <Select value={form.orderId ?? NO_ORDER} onValueChange={(v) => set("orderId", v)}>
-            <SelectTrigger className="w-full">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_ORDER}>ללא הזמנה</SelectItem>
-              {orders.map((o) => (
-                <SelectItem key={o.id} value={String(o.id)}>
-                  {o.orderNumber} · {o.customerName}
-                  {o.orderDate ? ` · ${formatDate(o.orderDate)}` : ""}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label="הערות" full>
-          <Textarea
-            rows={3}
-            value={form.notes ?? ""}
-            onChange={(e) => set("notes", e.target.value)}
-          />
-        </Field>
-      </div>
+      <SheetPanel className="pt-6!">
+        <div className="grid grid-cols-2 gap-x-3 gap-y-4">
+          <FormField label="ספק" full>
+            <Input value={form.supplier ?? ""} onChange={(e) => set("supplier", e.target.value)} />
+          </FormField>
+          <FormField label="מספר חשבונית">
+            <Input
+              dir="ltr"
+              value={form.invoiceNumber ?? ""}
+              onChange={(e) => set("invoiceNumber", e.target.value)}
+            />
+          </FormField>
+          <FormField label="תאריך חשבונית">
+            <Input
+              dir="ltr"
+              type="date"
+              value={form.invoiceDate ?? ""}
+              onChange={(e) => set("invoiceDate", e.target.value)}
+            />
+          </FormField>
+          <FormField label="סכום">
+            <Input
+              dir="ltr"
+              inputMode="decimal"
+              className="tabular-nums"
+              value={form.amount ?? ""}
+              onChange={(e) => set("amount", e.target.value)}
+            />
+          </FormField>
+          <FormField label="מטבע">
+            <Select value={form.currency ?? "ILS"} onValueChange={(v) => v && set("currency", v)}>
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {CURRENCIES.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {c}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </FormField>
+          <FormField label="הזמנת רכש (PO)" full>
+            <Input
+              dir="ltr"
+              value={form.poNumber ?? ""}
+              onChange={(e) => set("poNumber", e.target.value)}
+            />
+          </FormField>
+          <FormField label="הזמנה מקושרת" full>
+            <Select
+              items={orderItems}
+              value={form.orderId ?? NO_ORDER}
+              onValueChange={(v) => v && set("orderId", v)}
+            >
+              <SelectTrigger className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectPopup>
+                {orderItems.map((o) => (
+                  <SelectItem key={o.value} value={o.value}>
+                    {o.label}
+                  </SelectItem>
+                ))}
+              </SelectPopup>
+            </Select>
+          </FormField>
+          <FormField label="הערות" full>
+            <Textarea
+              rows={3}
+              value={form.notes ?? ""}
+              onChange={(e) => set("notes", e.target.value)}
+            />
+          </FormField>
+        </div>
+      </SheetPanel>
 
-      <SheetFooter className="flex-row gap-2">
-        <Button onClick={save} disabled={pending} className="flex-1">
-          {pending ? "שומר..." : "שמור"}
-        </Button>
-        <Button variant="outline" onClick={onClose} disabled={pending}>
+      <SheetFooter>
+        <Button variant="ghost" onClick={onClose} disabled={pending}>
           ביטול
+        </Button>
+        <Button onClick={save} loading={pending} className="sm:min-w-28">
+          שמור
         </Button>
       </SheetFooter>
     </>
   );
 }
 
-function Field({
+function FormField({
   label,
   children,
   full,
@@ -223,9 +239,9 @@ function Field({
   full?: boolean;
 }) {
   return (
-    <div className={full ? "col-span-2 flex flex-col gap-1.5" : "flex flex-col gap-1.5"}>
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+    <Field className={full ? "col-span-2" : undefined}>
+      <FieldLabel className="text-xs text-muted-foreground">{label}</FieldLabel>
       {children}
-    </div>
+    </Field>
   );
 }

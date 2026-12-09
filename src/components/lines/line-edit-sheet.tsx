@@ -2,24 +2,29 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
+import { Bot, FileText, Package, ShoppingCart, Tag, Truck } from "lucide-react";
 import { toast } from "sonner";
 import { updateLineFields } from "@/app/actions/orders";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { InputGroup, InputGroupAddon, InputGroupInput, InputGroupText } from "@/components/ui/input-group";
 import {
   Select,
-  SelectContent,
   SelectItem,
+  SelectPopup,
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
 import {
   Sheet,
-  SheetContent,
+  SheetClose,
   SheetDescription,
   SheetFooter,
   SheetHeader,
+  SheetPanel,
+  SheetPopup,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -28,8 +33,19 @@ import { CURRENCY_LABELS, CURRENCY_SYMBOLS, FOREIGN_CURRENCIES } from "@/lib/cur
 import { formatDate } from "@/lib/format";
 import { comparePurchaseOrder, poPriceLabel, type ReferenceRates } from "@/lib/po-compare";
 import { MANUAL_STATUSES } from "@/lib/status";
+import { cn } from "@/lib/utils";
 
 const AUTO = "__auto__";
+
+const CURRENCY_ITEMS = FOREIGN_CURRENCIES.map((c) => ({
+  value: c,
+  label: `${CURRENCY_SYMBOLS[c]} ${CURRENCY_LABELS[c]}`,
+}));
+
+const STATUS_ITEMS = [
+  { value: AUTO, label: "אוטומטי (לפי הנתונים)" },
+  ...MANUAL_STATUSES.map((s) => ({ value: s, label: s })),
+];
 
 /** Every field the sheet edits, as the strings its inputs hold. */
 function formFrom(line: LineRow): Record<string, string> {
@@ -103,137 +119,218 @@ export function LineEditSheet({
     });
   }
 
+  /** A plain text input bound to one form key. */
+  const text = (key: string, opts: { ltr?: boolean; type?: string; decimal?: boolean } = {}) => (
+    <Input
+      dir={opts.ltr ? "ltr" : undefined}
+      type={opts.type}
+      inputMode={opts.decimal ? "decimal" : undefined}
+      className={cn(opts.ltr && "tabular-nums")}
+      value={form[key] ?? ""}
+      onChange={(e) => set(key, e.target.value)}
+    />
+  );
+
+  /** A shekel amount: the ₪ sits inside the field instead of in every label. */
+  const shekel = (key: string) => (
+    <InputGroup>
+      <InputGroupInput
+        dir="ltr"
+        inputMode="decimal"
+        className="tabular-nums"
+        value={form[key] ?? ""}
+        onChange={(e) => set(key, e.target.value)}
+      />
+      <InputGroupAddon align="inline-end">
+        <InputGroupText>₪</InputGroupText>
+      </InputGroupAddon>
+    </InputGroup>
+  );
+
   return (
     <Sheet open={!!line} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="left" className="w-full sm:max-w-md overflow-y-auto">
-        <SheetHeader>
-          <SheetTitle>עריכת שורה</SheetTitle>
-          <SheetDescription dir="ltr" className="text-end">
-            {line?.customerName} · {line?.orderNumber} · {line?.pn}
-          </SheetDescription>
+      {/* side="right" is the inline end: in this RTL app the sheet opens on the
+          left, across from the navigation. */}
+      <SheetPopup side="right" className="max-w-lg">
+        <SheetHeader className="gap-3 border-b pb-4">
+          <div className="flex items-center gap-3">
+            <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/8 text-primary dark:bg-primary/16">
+              <Package className="size-5" />
+            </span>
+            <div className="min-w-0">
+              <SheetTitle>עריכת שורה</SheetTitle>
+              <SheetDescription className="mt-1 truncate">{line?.customerName}</SheetDescription>
+            </div>
+          </div>
+          {line && (
+            <div className="flex flex-wrap items-center gap-1.5">
+              <Badge variant="outline" dir="ltr" className="tabular-nums">
+                #{line.orderNumber}
+              </Badge>
+              {line.pn && (
+                <Badge variant="secondary" dir="ltr">
+                  {line.pn}
+                </Badge>
+              )}
+              {!line.isOpen && <Badge variant="warning">בארכיון</Badge>}
+            </div>
+          )}
         </SheetHeader>
 
-        <div className="grid grid-cols-2 gap-3 px-4 pb-4">
-          <Field label="כמות">
-            <Input dir="ltr" inputMode="decimal" value={form.qty ?? ""} onChange={(e) => set("qty", e.target.value)} />
-          </Field>
-          <Field label="מחיר מכירה ליח' (₪)">
-            <Input dir="ltr" inputMode="decimal" value={form.unitPrice ?? ""} onChange={(e) => set("unitPrice", e.target.value)} />
-          </Field>
-          <Field label="הזמנת רכש (PO)">
-            <Input dir="ltr" value={form.poNumber ?? ""} onChange={(e) => set("poNumber", e.target.value)} />
-          </Field>
-          <Field label="ספק">
-            <Input value={form.supplier ?? ""} onChange={(e) => set("supplier", e.target.value)} />
-          </Field>
-          <Field label="מחיר קנייה ליח' (₪)">
-            <Input dir="ltr" inputMode="decimal" value={form.buyPrice ?? ""} onChange={(e) => set("buyPrice", e.target.value)} />
-            {line?.fxRate && (
-              <p className="text-xs text-muted-foreground">
-                הומר משער {line.fxRate}
-                {line.fxRateDate && ` מתאריך ${formatDate(line.fxRateDate)}`}. עריכה ידנית כאן
-                עוצרת המרה אוטומטית עתידית.
+        <SheetPanel className="flex flex-col gap-6">
+          <Section icon={Tag} title="מכירה">
+            <F label="כמות">{text("qty", { ltr: true, decimal: true })}</F>
+            <F label="מחיר מכירה ליח'">{shekel("unitPrice")}</F>
+          </Section>
+
+          <Section icon={ShoppingCart} title="רכש">
+            <F label="הזמנת רכש (PO)">{text("poNumber", { ltr: true })}</F>
+            <F label="ספק">{text("supplier")}</F>
+            <F
+              label="מחיר קנייה ליח'"
+              description={
+                line?.fxRate ? (
+                  <>
+                    הומר משער <bdi dir="ltr">{line.fxRate}</bdi>
+                    {line.fxRateDate && ` מתאריך ${formatDate(line.fxRateDate)}`}. עריכה ידנית כאן
+                    עוצרת המרה אוטומטית עתידית.
+                  </>
+                ) : undefined
+              }
+            >
+              {shekel("buyPrice")}
+            </F>
+            <F label="מחיר קנייה ליח' (מטבע זר)">
+              <div className="flex w-full gap-1.5">
+                <Input
+                  dir="ltr"
+                  inputMode="decimal"
+                  className="min-w-0 flex-1 tabular-nums"
+                  value={form.buyPriceForeign ?? ""}
+                  onChange={(e) => set("buyPriceForeign", e.target.value)}
+                />
+                <Select
+                  items={CURRENCY_ITEMS}
+                  value={form.buyCurrency ?? "USD"}
+                  onValueChange={(v) => v && set("buyCurrency", v)}
+                >
+                  <SelectTrigger className="w-24 shrink-0" aria-label="מטבע">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectPopup>
+                    {CURRENCY_ITEMS.map((c) => (
+                      <SelectItem key={c.value} value={c.value}>
+                        {c.label}
+                      </SelectItem>
+                    ))}
+                  </SelectPopup>
+                </Select>
+              </div>
+            </F>
+            {line && <PurchaseOrderFigures line={line} referenceRates={referenceRates} />}
+            <F label="שיטת תשלום" full>
+              {text("paymentMethod")}
+            </F>
+          </Section>
+
+          <Section icon={Truck} title="משלוח ואספקה">
+            <F label="שטר מטען (BOL)">{text("bol", { ltr: true })}</F>
+            <F label="חברת הובלה">{text("carrier")}</F>
+            {line?.bolSource === "auto" && (
+              <p className="col-span-2 -mt-1 flex items-start gap-1.5 rounded-lg bg-info/8 px-3 py-2 text-xs text-info-foreground">
+                <Bot className="mt-px size-3.5 shrink-0" />
+                <span>
+                  שטר המטען מולא אוטומטית על ידי מעקב המשלוחים
+                  {line.bolConfidence && ` (ודאות ${line.bolConfidence})`}. שמירה כאן מסמנת אותו כמאומת.
+                </span>
               </p>
             )}
-          </Field>
-          <Field label="מחיר קנייה ליח' (מטבע זר)">
-            <div className="flex gap-1.5">
-              <Input
-                dir="ltr"
-                inputMode="decimal"
-                className="flex-1 min-w-0"
-                value={form.buyPriceForeign ?? ""}
-                onChange={(e) => set("buyPriceForeign", e.target.value)}
+            <F label="עלות משלוח">{shekel("shippingCost")}</F>
+            <F label="תאריך אספקה חוזי">{text("contractDueDate", { ltr: true, type: "date" })}</F>
+            <F label="תאריך מסירה בפועל">{text("deliveredAt", { ltr: true, type: "date" })}</F>
+            <F label="עדכון אספקה" full>
+              <Textarea
+                rows={2}
+                value={form.deliveryUpdate ?? ""}
+                onChange={(e) => set("deliveryUpdate", e.target.value)}
               />
-              <Select value={form.buyCurrency ?? "USD"} onValueChange={(v) => set("buyCurrency", v)}>
-                <SelectTrigger className="w-20 shrink-0" aria-label="מטבע">
+            </F>
+          </Section>
+
+          <Section icon={FileText} title="סטטוס והערות">
+            <F label="סטטוס ידני" full>
+              <Select
+                items={STATUS_ITEMS}
+                value={form.manualStatus ?? AUTO}
+                onValueChange={(v) => v && set("manualStatus", v)}
+              >
+                <SelectTrigger className="w-full">
                   <SelectValue />
                 </SelectTrigger>
-                <SelectContent>
-                  {FOREIGN_CURRENCIES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {CURRENCY_SYMBOLS[c]} {CURRENCY_LABELS[c]}
+                <SelectPopup>
+                  {STATUS_ITEMS.map((s) => (
+                    <SelectItem key={s.value} value={s.value}>
+                      {s.label}
                     </SelectItem>
                   ))}
-                </SelectContent>
+                </SelectPopup>
               </Select>
-            </div>
-          </Field>
-          {line && <PurchaseOrderFigures line={line} referenceRates={referenceRates} />}
-          <Field label="עלות משלוח (₪)">
-            <Input dir="ltr" inputMode="decimal" value={form.shippingCost ?? ""} onChange={(e) => set("shippingCost", e.target.value)} />
-          </Field>
-          <Field label="תאריך אספקה חוזי">
-            <Input dir="ltr" type="date" value={form.contractDueDate ?? ""} onChange={(e) => set("contractDueDate", e.target.value)} />
-          </Field>
-          <Field label="תאריך מסירה בפועל">
-            <Input dir="ltr" type="date" value={form.deliveredAt ?? ""} onChange={(e) => set("deliveredAt", e.target.value)} />
-          </Field>
-          <Field label="שיטת תשלום">
-            <Input value={form.paymentMethod ?? ""} onChange={(e) => set("paymentMethod", e.target.value)} />
-          </Field>
-          <Field label="שטר מטען (BOL)">
-            <Input dir="ltr" value={form.bol ?? ""} onChange={(e) => set("bol", e.target.value)} />
-          </Field>
-          <Field label="חברת הובלה">
-            <Input value={form.carrier ?? ""} onChange={(e) => set("carrier", e.target.value)} />
-          </Field>
-          {line?.bolSource === "auto" && (
-            <p className="col-span-2 -mt-1 text-xs text-muted-foreground">
-              שטר המטען מולא אוטומטית על ידי מעקב המשלוחים
-              {line.bolConfidence && ` (ודאות ${line.bolConfidence})`}. שמירה כאן מסמנת אותו כמאומת.
-            </p>
-          )}
-          <Field label="עדכון אספקה" full>
-            <Textarea rows={2} value={form.deliveryUpdate ?? ""} onChange={(e) => set("deliveryUpdate", e.target.value)} />
-          </Field>
-          <Field label="הערות" full>
-            <Textarea rows={2} value={form.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
-          </Field>
-          <Field label="סטטוס ידני" full>
-            <Select value={form.manualStatus ?? AUTO} onValueChange={(v) => set("manualStatus", v)}>
-              <SelectTrigger className="w-full">
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value={AUTO}>אוטומטי (לפי הנתונים)</SelectItem>
-                {MANUAL_STATUSES.map((s) => (
-                  <SelectItem key={s} value={s}>
-                    {s}
-                  </SelectItem>
-                ))}
-              </SelectContent>
-            </Select>
-          </Field>
-        </div>
+            </F>
+            <F label="הערות" full>
+              <Textarea rows={3} value={form.notes ?? ""} onChange={(e) => set("notes", e.target.value)} />
+            </F>
+          </Section>
+        </SheetPanel>
 
-        <SheetFooter className="flex-row gap-2">
-          <Button onClick={save} disabled={pending} className="flex-1">
-            {pending ? "שומר..." : "שמור"}
-          </Button>
-          <Button variant="outline" onClick={onClose} disabled={pending}>
-            ביטול
+        <SheetFooter>
+          <SheetClose render={<Button variant="ghost" disabled={pending} />}>ביטול</SheetClose>
+          <Button onClick={save} loading={pending} className="min-w-28">
+            שמירת שינויים
           </Button>
         </SheetFooter>
-      </SheetContent>
+      </SheetPopup>
     </Sheet>
   );
 }
 
-function Field({
+function Section({
+  icon: Icon,
+  title,
+  children,
+}: {
+  icon: React.ComponentType<{ className?: string }>;
+  title: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <section className="flex flex-col gap-3">
+      <h3 className="flex items-center gap-2 text-xs font-semibold tracking-wide text-muted-foreground">
+        <Icon className="size-3.5" />
+        {title}
+        <span className="h-px flex-1 bg-border" />
+      </h3>
+      <div className="grid grid-cols-2 gap-x-3 gap-y-4">{children}</div>
+    </section>
+  );
+}
+
+function F({
   label,
+  description,
   children,
   full,
 }: {
   label: string;
+  description?: React.ReactNode;
   children: React.ReactNode;
   full?: boolean;
 }) {
   return (
-    <div className={full ? "col-span-2 flex flex-col gap-1.5" : "flex flex-col gap-1.5"}>
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+    <Field className={cn("min-w-0 gap-1.5", full && "col-span-2")}>
+      <FieldLabel className="text-xs text-muted-foreground">{label}</FieldLabel>
       {children}
-    </div>
+      {description && <FieldDescription>{description}</FieldDescription>}
+    </Field>
   );
 }
 
@@ -253,19 +350,21 @@ function PurchaseOrderFigures({
   if (line.poUnitCost === null && line.poQty === null) return null;
   const cmp = comparePurchaseOrder(line, referenceRates);
   return (
-    <div className="col-span-2 rounded-md border bg-muted/40 px-3 py-2 text-xs flex flex-col gap-1">
-      <span className="font-medium">לפי הזמנת הרכש {line.poNumber ? <bdi dir="ltr">{line.poNumber}</bdi> : null}</span>
+    <div className="col-span-2 flex flex-col gap-1.5 rounded-xl border border-dashed bg-muted/40 px-3 py-2.5 text-xs">
+      <span className="font-medium">
+        לפי הזמנת הרכש {line.poNumber ? <bdi dir="ltr">{line.poNumber}</bdi> : null}
+      </span>
       <span className="flex flex-wrap gap-x-4 gap-y-1 text-muted-foreground">
         <span>
-          כמות: <bdi dir="ltr">{line.poQty ?? "—"}</bdi>
+          כמות: <bdi dir="ltr" className="tabular-nums">{line.poQty ?? "—"}</bdi>
           {cmp.qty.check === "mismatch" && (
-            <span className="text-amber-700 dark:text-amber-500"> · בשורה {line.qty}</span>
+            <span className="text-warning-foreground"> · בשורה {line.qty}</span>
           )}
         </span>
         <span>
-          מחיר ליח&apos;: <bdi dir="ltr">{poPriceLabel(cmp.price.po, cmp.price.poCurrency)}</bdi>
+          מחיר ליח&apos;: <bdi dir="ltr" className="tabular-nums">{poPriceLabel(cmp.price.po, cmp.price.poCurrency)}</bdi>
           {cmp.price.check === "mismatch" && (
-            <span className="text-amber-700 dark:text-amber-500">
+            <span className="text-warning-foreground">
               {" "}· הוזן <bdi dir="ltr">{poPriceLabel(cmp.price.entered, cmp.price.enteredCurrency)}</bdi>
             </span>
           )}

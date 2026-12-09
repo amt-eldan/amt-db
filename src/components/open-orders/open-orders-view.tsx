@@ -2,34 +2,53 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Archive, ArchiveRestore, Bot, Check, Pencil, Search, Trash2 } from "lucide-react";
+import {
+  AlertTriangle,
+  Archive,
+  ArchiveRestore,
+  Bot,
+  Check,
+  ClipboardList,
+  MoreHorizontal,
+  Pencil,
+  Search,
+  SearchX,
+  Trash2,
+  Users,
+  Wallet,
+  X,
+} from "lucide-react";
 import { toast } from "sonner";
 import { deleteLine, setLineOpen, setManualStatus } from "@/app/actions/orders";
 import { LateDeliveryBadge } from "@/components/lines/late-delivery-badge";
 import { BolSyncButton } from "./bol-sync-button";
 import { LineEditSheet } from "@/components/lines/line-edit-sheet";
 import { ReceivedDate } from "@/components/lines/received-date";
+import { PageHeader } from "@/components/shell/page-header";
+import { StatCard, StatGrid } from "@/components/shell/stat-card";
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
+  AlertDialogClose,
   AlertDialogDescription,
   AlertDialogFooter,
   AlertDialogHeader,
+  AlertDialogPopup,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
 import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Label } from "@/components/ui/label";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import {
   Table,
@@ -39,20 +58,17 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { LineRow } from "@/db/queries";
 import { formatDate, formatILS, formatNumber } from "@/lib/format";
 import { lineStatus, type LineStatus } from "@/lib/status";
 import { lineValue } from "@/lib/profit";
 import { cn } from "@/lib/utils";
-import { ROW_TINTS, StatusDot, StatusLegend } from "./status-dot";
+import { ROW_TINTS, STATUS_LABELS, STATUS_ORDER, StatusDot } from "./status-dot";
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
-  { value: "all", label: "כל הסטטוסים" },
-  { value: "red", label: "מאחר" },
-  { value: "orange", label: "סופק חלקי / תקלה" },
-  { value: "blue", label: "במשלוח" },
-  { value: "green", label: "נמסר" },
-  { value: "neutral", label: "במסלול" },
+  { value: "all", label: "הכל" },
+  ...STATUS_ORDER.map((status) => ({ value: status, label: STATUS_LABELS[status] })),
 ];
 
 /** Open-line figures for the header cards — computed on the server, see page.tsx. */
@@ -122,10 +138,9 @@ export function OpenOrdersView({
   // The query already returns exactly one set (open or archived), so only the
   // search box and the status select filter here. Both are instant on a screen's
   // worth of rows and not worth a round-trip.
-  const filtered = useMemo(() => {
+  const searched = useMemo(() => {
     const q = search.trim().toLowerCase();
     return withStatus.filter((line) => {
-      if (statusFilter !== "all" && line.status !== statusFilter) return false;
       if (!q) return true;
       return [
         line.customerName,
@@ -136,7 +151,26 @@ export function OpenOrdersView({
         line.bol,
       ].some((v) => v?.toLowerCase().includes(q));
     });
-  }, [withStatus, search, statusFilter]);
+  }, [withStatus, search]);
+
+  const filtered = useMemo(
+    () =>
+      statusFilter === "all" ? searched : searched.filter((line) => line.status === statusFilter),
+    [searched, statusFilter],
+  );
+
+  // Per-status counts for the filter chips, over what the search box left — so a
+  // chip says how many rows clicking it will show.
+  const statusCounts = useMemo(() => {
+    const counts: Record<string, number> = { all: searched.length };
+    for (const line of searched) counts[line.status] = (counts[line.status] ?? 0) + 1;
+    return counts;
+  }, [searched]);
+
+  const filteredValue = useMemo(
+    () => filtered.reduce((sum, line) => sum + (lineValue(line) ?? 0), 0),
+    [filtered],
+  );
 
   const groups = useMemo(() => {
     const map = new Map<string, typeof filtered>();
@@ -196,266 +230,365 @@ export function OpenOrdersView({
     });
   }
 
+  const actionsFor = (line: (typeof filtered)[number]) => ({
+    line,
+    onArrived: () => quickArrived(line),
+    onEdit: () => setEditing(line),
+    onToggleClosed: () => toggleClosed(line),
+    onDelete: () => setDeleting(line),
+  });
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h1 className="text-2xl font-bold">
-          {showArchived ? "שורות בארכיון" : "הזמנות פתוחות"}
-        </h1>
-        <div className="flex items-center gap-2 text-sm">
-          {/* Only on the live list. In the archive every line is closed, and a
-              tracking number found for one would have nowhere useful to go. */}
-          {!showArchived && <BolSyncButton configured={gmailConfigured} />}
-          {/* In the URL, not in state: the server sends only the set being shown,
-              and the view survives a refresh or a shared link. */}
-          <Switch
-            id="archived"
-            checked={showArchived}
-            onCheckedChange={(on) => router.push(on ? "/orders?archived=1" : "/orders")}
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        icon={showArchived ? Archive : ClipboardList}
+        title={showArchived ? "שורות בארכיון" : "הזמנות פתוחות"}
+        description={
+          showArchived
+            ? "שורות שנסגרו — אפשר לפתוח שורה מחדש מתפריט הפעולות"
+            : "כל השורות הפתוחות, מקובצות לפי לקוח, עם סטטוס האספקה של כל אחת"
+        }
+        actions={
+          <>
+            {/* Only on the live list. In the archive every line is closed, and a
+                tracking number found for one would have nowhere useful to go. */}
+            {!showArchived && <BolSyncButton configured={gmailConfigured} />}
+            {/* In the URL, not in state: the server sends only the set being shown,
+                and the view survives a refresh or a shared link. */}
+            <Label
+              className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm font-normal text-muted-foreground shadow-xs/5 sm:h-8"
+            >
+              <Switch
+                id="archived"
+                checked={showArchived}
+                onCheckedChange={(on) => router.push(on ? "/orders?archived=1" : "/orders")}
+              />
+              הצג ארכיון
+            </Label>
+          </>
+        }
+      >
+        <StatGrid>
+          <StatCard icon={ClipboardList} label="שורות פתוחות" value={formatNumber(stats.open)} />
+          <StatCard icon={Users} label="לקוחות" value={formatNumber(stats.customers)} tone="info" />
+          <StatCard
+            icon={AlertTriangle}
+            label="מאחרות"
+            value={formatNumber(stats.late)}
+            tone={stats.late > 0 ? "danger" : "muted"}
+            hint={stats.late > 0 ? (statusFilter === "red" ? "לחיצה מבטלת את הסינון" : "לחיצה מסננת רק אותן") : "אין איחורים"}
+            onClick={stats.late > 0 ? () => setStatusFilter(statusFilter === "red" ? "all" : "red") : undefined}
+            active={statusFilter === "red"}
           />
-          <label htmlFor="archived" className="text-muted-foreground cursor-pointer">
-            הצג ארכיון
-          </label>
-        </div>
-      </div>
+          <StatCard
+            icon={Wallet}
+            label="שווי השורות המוצגות"
+            value={formatILS(filteredValue)}
+            hint={`${formatNumber(filtered.length)} שורות`}
+            tone="success"
+          />
+        </StatGrid>
+      </PageHeader>
 
-      <div className="grid grid-cols-3 gap-2 md:gap-4">
-        <StatCard label="שורות פתוחות" value={stats.open} />
-        <StatCard label="לקוחות" value={stats.customers} />
-        <StatCard label="מאחרות" value={stats.late} alert={stats.late > 0} />
-      </div>
-
-      <div className="flex flex-col sm:flex-row gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
+      {/* Toolbar: search, then the status chips — they are the legend and the
+          filter in one, each with the count it would show. */}
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <InputGroup className="lg:max-w-md">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
             placeholder="חיפוש לקוח / מס' הזמנה / P/N / ספק / שטר מטען..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="ps-9"
+            aria-label="חיפוש"
           />
+          {search && (
+            <InputGroupAddon align="inline-end">
+              <Button variant="ghost" size="icon-xs" aria-label="ניקוי החיפוש" onClick={() => setSearch("")}>
+                <X />
+              </Button>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <div className="-mx-1 overflow-x-auto px-1 pb-1 lg:pb-0 scrollbar-thin">
+          <SegmentedControl aria-label="סינון לפי סטטוס">
+            {STATUS_FILTERS.map((f) => {
+              const active = statusFilter === f.value;
+              return (
+                <SegmentedControlItem
+                  key={f.value}
+                  data-pressed={active ? "" : undefined}
+                  aria-pressed={active}
+                  onClick={() => setStatusFilter(f.value)}
+                >
+                  {f.value !== "all" && <StatusDot status={f.value as LineStatus} className="size-2 ring-0" />}
+                  {f.label}
+                  <span className="tabular-nums text-xs text-muted-foreground">
+                    {statusCounts[f.value] ?? 0}
+                  </span>
+                </SegmentedControlItem>
+              );
+            })}
+          </SegmentedControl>
         </div>
-        <Select value={statusFilter} onValueChange={setStatusFilter}>
-          <SelectTrigger className="w-full sm:w-44">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {STATUS_FILTERS.map((f) => (
-              <SelectItem key={f.value} value={f.value}>
-                {f.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
       </div>
 
-      <StatusLegend />
-
       {groups.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            {lines.length > 0
-              ? "לא נמצאו שורות מתאימות לחיפוש או לסינון."
-              : showArchived
-                ? "אין שורות בארכיון. שורה שנסגרת מגיעה לכאן."
-                : "אין הזמנות פתוחות. אפשר לקלוט הזמנה חדשה במסך הקליטה."}
-          </CardContent>
-        </Card>
+        <Empty className="rounded-2xl border border-dashed bg-card/50 py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              {lines.length > 0 ? <SearchX /> : showArchived ? <Archive /> : <ClipboardList />}
+            </EmptyMedia>
+            <EmptyTitle>
+              {lines.length > 0 ? "אין תוצאות" : showArchived ? "הארכיון ריק" : "אין הזמנות פתוחות"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {lines.length > 0
+                ? "לא נמצאו שורות מתאימות לחיפוש או לסינון."
+                : showArchived
+                  ? "אין שורות בארכיון. שורה שנסגרת מגיעה לכאן."
+                  : "אין הזמנות פתוחות. אפשר לקלוט הזמנה חדשה במסך הקליטה."}
+            </EmptyDescription>
+          </EmptyHeader>
+          {lines.length > 0 && (
+            <EmptyContent>
+              <Button
+                variant="outline"
+                onClick={() => {
+                  setSearch("");
+                  setStatusFilter("all");
+                }}
+              >
+                ניקוי הסינון
+              </Button>
+            </EmptyContent>
+          )}
+        </Empty>
       ) : (
-        groups.map(([customer, customerLines]) => (
-          <section key={customer} className="flex flex-col gap-2">
-            <div className="flex items-baseline gap-2">
-              <h2 className="text-lg font-semibold">{customer}</h2>
-              {customerLines[0].customerNote && (
-                <span className="text-xs text-muted-foreground">
-                  {customerLines[0].customerNote}
-                </span>
-              )}
-              <span className="text-xs text-muted-foreground">
-                ({customerLines.length} שורות)
-              </span>
-            </div>
+        <div className="flex flex-col gap-5">
+          {groups.map(([customer, customerLines]) => {
+            const total = customerLines.reduce((sum, line) => sum + (lineValue(line) ?? 0), 0);
+            const late = customerLines.filter((line) => line.status === "red").length;
+            return (
+              <section
+                key={customer}
+                className="overflow-hidden rounded-2xl border bg-card shadow-xs/5"
+                aria-label={customer}
+              >
+                <header className="flex flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-4 py-3">
+                  <span
+                    aria-hidden
+                    className="flex size-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-sm font-semibold text-primary"
+                  >
+                    {customer.trim().charAt(0)}
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate font-semibold leading-tight">{customer}</h2>
+                    {customerLines[0].customerNote && (
+                      <p className="truncate text-xs text-muted-foreground">
+                        {customerLines[0].customerNote}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {late > 0 && (
+                      <Badge variant="error">
+                        <AlertTriangle />
+                        {late} מאחרות
+                      </Badge>
+                    )}
+                    <Badge variant="outline" className="tabular-nums">
+                      {customerLines.length} שורות
+                    </Badge>
+                    <span className="text-sm font-semibold tabular-nums" dir="ltr">
+                      {formatILS(total)}
+                    </span>
+                  </div>
+                </header>
 
-            {/* Desktop table */}
-            <div className="hidden md:block rounded-lg border overflow-x-auto">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-8" />
-                    <TableHead>מס&apos; הזמנה</TableHead>
-                    <TableHead>תאריך הזמנה</TableHead>
-                    <TableHead>P/N</TableHead>
-                    <TableHead>כמות</TableHead>
-                    <TableHead>שווי</TableHead>
-                    <TableHead>הזמנת רכש</TableHead>
-                    <TableHead>ספק</TableHead>
-                    <TableHead>שטר מטען</TableHead>
-                    <TableHead>תאריך יעד</TableHead>
-                    <TableHead className="w-40">פעולות</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {customerLines.map((line) => (
-                    <TableRow key={line.lineId} className={cn(ROW_TINTS[line.status as LineStatus])}>
-                      <TableCell>
-                        <StatusDot status={line.status as LineStatus} />
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-end font-medium">
-                        {line.orderNumber}
-                      </TableCell>
-                      <TableCell className="whitespace-nowrap">
-                        <ReceivedDate line={line} />
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-end">
-                        {line.pn ?? "—"}
-                        {line.sku && (
-                          <span className="block text-xs text-muted-foreground">{line.sku}</span>
-                        )}
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-end">{formatNumber(line.qty)}</TableCell>
-                      <TableCell dir="ltr" className="text-end whitespace-nowrap">
-                        {formatILS(lineValue(line))}
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-end">{line.poNumber ?? "—"}</TableCell>
-                      <TableCell>{line.supplier ?? "—"}</TableCell>
-                      <TableCell>
-                        {/* Whitespace counts as no BOL, same as lineStatus treats it.
-                            The badge stays neutral on purpose: a tracking number is a
-                            document, and only the carrier's "delivered" is good news. */}
-                        {line.bol?.trim() ? (
-                          <div className="flex flex-col items-start gap-0.5">
-                            <span className="flex items-center gap-1">
-                              <Badge variant="secondary" dir="ltr" className="max-w-32 truncate">
-                                {line.bol}
-                              </Badge>
-                              {line.bolSource === "auto" && (
-                                <span title="מולא אוטומטית על ידי מעקב המשלוחים">
-                                  <Bot className="size-3.5 shrink-0 text-muted-foreground" />
-                                </span>
-                              )}
-                            </span>
-                            {line.carrier && (
-                              <span className="text-xs text-muted-foreground">{line.carrier}</span>
+                {/* Desktop table */}
+                <div className="hidden md:block">
+                  <Table>
+                    <TableHeader className="bg-muted/20">
+                      <TableRow className="hover:bg-transparent">
+                        <TableHead className="w-10 ps-4" />
+                        <TableHead>מס&apos; הזמנה</TableHead>
+                        <TableHead>תאריך הזמנה</TableHead>
+                        <TableHead>P/N</TableHead>
+                        <TableHead className="text-end">כמות</TableHead>
+                        <TableHead className="text-end">שווי</TableHead>
+                        <TableHead>הזמנת רכש</TableHead>
+                        <TableHead>ספק</TableHead>
+                        <TableHead>שטר מטען</TableHead>
+                        <TableHead>תאריך יעד</TableHead>
+                        <TableHead className="w-px pe-4">
+                          <span className="sr-only">פעולות</span>
+                        </TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {customerLines.map((line) => (
+                        <TableRow
+                          key={line.lineId}
+                          className={cn("group/row", ROW_TINTS[line.status as LineStatus])}
+                        >
+                          <TableCell className="ps-4">
+                            <Tooltip>
+                              <TooltipTrigger render={<span className="inline-flex p-1" />}>
+                                <StatusDot status={line.status as LineStatus} />
+                              </TooltipTrigger>
+                              <TooltipPopup>{STATUS_LABELS[line.status as LineStatus]}</TooltipPopup>
+                            </Tooltip>
+                          </TableCell>
+                          <TableCell dir="ltr" className="text-end font-medium tabular-nums">
+                            {line.orderNumber}
+                          </TableCell>
+                          <TableCell className="text-sm">
+                            <ReceivedDate line={line} />
+                          </TableCell>
+                          <TableCell dir="ltr" className="text-end">
+                            <span className="font-medium">{line.pn ?? "—"}</span>
+                            {line.sku && (
+                              <span className="mt-1 block text-xs text-muted-foreground">{line.sku}</span>
                             )}
-                            <LateDeliveryBadge line={line} />
-                          </div>
-                        ) : (
-                          "—"
-                        )}
-                      </TableCell>
-                      <TableCell dir="ltr" className="text-end whitespace-nowrap">
-                        {formatDate(line.contractDueDate)}
-                      </TableCell>
-                      <TableCell>
-                        <LineActions
-                          line={line}
-                          onArrived={() => quickArrived(line)}
-                          onEdit={() => setEditing(line)}
-                          onToggleClosed={() => toggleClosed(line)}
-                          onDelete={() => setDeleting(line)}
-                        />
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
+                          </TableCell>
+                          <TableCell dir="ltr" className="text-start tabular-nums">
+                            {formatNumber(line.qty)}
+                          </TableCell>
+                          <TableCell dir="ltr" className="text-start font-medium tabular-nums">
+                            {formatILS(lineValue(line))}
+                          </TableCell>
+                          <TableCell dir="ltr" className="text-end tabular-nums text-muted-foreground">
+                            {line.poNumber ?? "—"}
+                          </TableCell>
+                          <TableCell>{line.supplier ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                          <TableCell>
+                            {/* Whitespace counts as no BOL, same as lineStatus treats it.
+                                The badge stays neutral on purpose: a tracking number is a
+                                document, and only the carrier's "delivered" is good news. */}
+                            {line.bol?.trim() ? (
+                              <div className="flex flex-col items-start gap-1">
+                                <span className="flex items-center gap-1">
+                                  <Badge variant="outline" dir="ltr" className="max-w-32 truncate font-mono">
+                                    {line.bol}
+                                  </Badge>
+                                  {line.bolSource === "auto" && (
+                                    <Tooltip>
+                                      <TooltipTrigger render={<span className="inline-flex" />}>
+                                        <Bot className="size-3.5 shrink-0 text-info" />
+                                      </TooltipTrigger>
+                                      <TooltipPopup>מולא אוטומטית על ידי מעקב המשלוחים</TooltipPopup>
+                                    </Tooltip>
+                                  )}
+                                </span>
+                                {line.carrier && (
+                                  <span className="text-xs text-muted-foreground">{line.carrier}</span>
+                                )}
+                                <LateDeliveryBadge line={line} />
+                              </div>
+                            ) : (
+                              <span className="text-muted-foreground">—</span>
+                            )}
+                          </TableCell>
+                          <TableCell dir="ltr" className="text-end tabular-nums">
+                            {formatDate(line.contractDueDate)}
+                          </TableCell>
+                          <TableCell className="pe-4">
+                            <LineActions {...actionsFor(line)} />
+                          </TableCell>
+                        </TableRow>
+                      ))}
+                    </TableBody>
+                  </Table>
+                </div>
 
-            {/* Mobile cards */}
-            <div className="md:hidden flex flex-col gap-2">
-              {customerLines.map((line) => (
-                <Card key={line.lineId} className={cn("py-3", ROW_TINTS[line.status as LineStatus])}>
-                  <CardContent className="px-3 flex flex-col gap-2">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2 min-w-0">
-                        <StatusDot status={line.status as LineStatus} />
-                        <span className="font-medium truncate" dir="ltr">
-                          {line.pn ?? line.orderNumber}
+                {/* Mobile cards */}
+                <ul className="divide-y md:hidden">
+                  {customerLines.map((line) => (
+                    <li
+                      key={line.lineId}
+                      className={cn("flex flex-col gap-2.5 px-4 py-3", ROW_TINTS[line.status as LineStatus])}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <StatusDot status={line.status as LineStatus} />
+                          <span className="truncate font-medium" dir="ltr">
+                            {line.pn ?? line.orderNumber}
+                          </span>
+                        </div>
+                        <span className="text-sm font-semibold tabular-nums" dir="ltr">
+                          {formatILS(lineValue(line))}
                         </span>
                       </div>
-                      <span className="text-sm whitespace-nowrap" dir="ltr">
-                        {formatILS(lineValue(line))}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                      <span>הזמנה: <bdi dir="ltr">{line.orderNumber}</bdi></span>
-                      <span>כמות: <bdi dir="ltr">{formatNumber(line.qty)}</bdi></span>
-                      <span>
-                        נקלטה: <bdi dir="ltr">{formatDate(line.receivedDate)}</bdi>
-                        {line.orderDate === null && " (לפי קליטה)"}
-                      </span>
-                      <span>יעד: <bdi dir="ltr">{formatDate(line.contractDueDate)}</bdi></span>
-                      <span>ספק: {line.supplier ?? "—"}</span>
-                      {line.poNumber && <span>רכש: <bdi dir="ltr">{line.poNumber}</bdi></span>}
-                      {line.bol?.trim() && (
-                        <span className="col-span-2">
-                          שטר מטען: <bdi dir="ltr">{line.bol}</bdi>
-                          {line.carrier && ` · ${line.carrier}`}
-                          {line.bolSource === "auto" && " · אוטומטי"}
+                      <dl className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                        <span>הזמנה: <bdi dir="ltr">{line.orderNumber}</bdi></span>
+                        <span>כמות: <bdi dir="ltr">{formatNumber(line.qty)}</bdi></span>
+                        <span>
+                          נקלטה: <bdi dir="ltr">{formatDate(line.receivedDate)}</bdi>
+                          {line.orderDate === null && " (לפי קליטה)"}
                         </span>
-                      )}
-                      {line.deliveredAt && (
-                        <span className="col-span-2 flex items-center gap-1.5">
-                          נמסר: <bdi dir="ltr">{formatDate(line.deliveredAt)}</bdi>
-                          <LateDeliveryBadge line={line} />
-                        </span>
-                      )}
-                    </div>
-                    <LineActions
-                      line={line}
-                      onArrived={() => quickArrived(line)}
-                      onEdit={() => setEditing(line)}
-                      onToggleClosed={() => toggleClosed(line)}
-                      onDelete={() => setDeleting(line)}
-                    />
-                  </CardContent>
-                </Card>
-              ))}
-            </div>
-          </section>
-        ))
+                        <span>יעד: <bdi dir="ltr">{formatDate(line.contractDueDate)}</bdi></span>
+                        <span>ספק: {line.supplier ?? "—"}</span>
+                        {line.poNumber && <span>רכש: <bdi dir="ltr">{line.poNumber}</bdi></span>}
+                        {line.bol?.trim() && (
+                          <span className="col-span-2">
+                            שטר מטען: <bdi dir="ltr" className="font-mono">{line.bol}</bdi>
+                            {line.carrier && ` · ${line.carrier}`}
+                            {line.bolSource === "auto" && " · אוטומטי"}
+                          </span>
+                        )}
+                        {line.deliveredAt && (
+                          <span className="col-span-2 flex items-center gap-1.5">
+                            נמסר: <bdi dir="ltr">{formatDate(line.deliveredAt)}</bdi>
+                            <LateDeliveryBadge line={line} />
+                          </span>
+                        )}
+                      </dl>
+                      <LineActions {...actionsFor(line)} />
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </div>
       )}
 
       <LineEditSheet line={editing} onClose={() => setEditing(null)} />
 
       <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogContent>
+        <AlertDialogPopup>
           <AlertDialogHeader>
+            <span className="mx-auto mb-1 flex size-11 items-center justify-center rounded-full bg-destructive/10 text-destructive sm:mx-0">
+              <Trash2 className="size-5" />
+            </span>
             <AlertDialogTitle>מחיקת שורה</AlertDialogTitle>
             <AlertDialogDescription>
               למחוק לצמיתות את השורה{" "}
-              <bdi dir="ltr" className="font-medium">
+              <bdi dir="ltr" className="font-medium text-foreground">
                 {deleting?.pn ?? deleting?.orderNumber}
               </bdi>{" "}
               של {deleting?.customerName}? פעולה זו אינה הפיכה.
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
-              מחק
-            </AlertDialogAction>
+            <AlertDialogClose render={<Button variant="ghost" />}>ביטול</AlertDialogClose>
+            <Button variant="destructive" onClick={confirmDelete}>
+              <Trash2 />
+              מחק לצמיתות
+            </Button>
           </AlertDialogFooter>
-        </AlertDialogContent>
+        </AlertDialogPopup>
       </AlertDialog>
     </div>
   );
 }
 
-function StatCard({ label, value, alert }: { label: string; value: number; alert?: boolean }) {
-  return (
-    <Card className="py-3">
-      <CardContent className="px-4">
-        <p className={cn("text-2xl font-bold", alert && "text-red-600")}>{value}</p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-      </CardContent>
-    </Card>
-  );
-}
-
+/**
+ * The row's actions: the everyday one ("הגיע") and edit stay in view; closing and
+ * deleting — rarer, and one of them irreversible — live one click deeper.
+ */
 function LineActions({
   line,
   onArrived,
@@ -470,36 +603,40 @@ function LineActions({
   onDelete: () => void;
 }) {
   return (
-    <div className="flex items-center gap-1">
+    <div className="flex items-center justify-end gap-1">
       {line.manualStatus !== "הגיע" && line.isOpen && (
-        <Button size="sm" variant="outline" className="h-7 gap-1 text-green-700" onClick={onArrived}>
-          <Check className="size-3.5" />
+        <Button
+          size="xs"
+          variant="outline"
+          className="text-success-foreground hover:border-success/40 hover:bg-success/8"
+          onClick={onArrived}
+        >
+          <Check />
           הגיע
         </Button>
       )}
-      <Button size="sm" variant="ghost" className="h-7 gap-1" onClick={onEdit}>
-        <Pencil className="size-3.5" />
-        ערוך
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 gap-1 text-muted-foreground"
-        onClick={onToggleClosed}
-        title={line.isOpen ? "סגור שורה (העבר לארכיון)" : "פתח מחדש"}
-      >
-        {line.isOpen ? <Archive className="size-3.5" /> : <ArchiveRestore className="size-3.5" />}
-        {line.isOpen ? "סגור" : "פתח"}
-      </Button>
-      <Button
-        size="sm"
-        variant="ghost"
-        className="h-7 gap-1 text-destructive"
-        onClick={onDelete}
-      >
-        <Trash2 className="size-3.5" />
-        מחק
-      </Button>
+      <Tooltip>
+        <TooltipTrigger render={<Button size="icon-sm" variant="ghost" aria-label="עריכה" onClick={onEdit} />}>
+          <Pencil />
+        </TooltipTrigger>
+        <TooltipPopup>עריכה</TooltipPopup>
+      </Tooltip>
+      <Menu>
+        <MenuTrigger render={<Button size="icon-sm" variant="ghost" aria-label="פעולות נוספות" />}>
+          <MoreHorizontal />
+        </MenuTrigger>
+        <MenuPopup align="end">
+          <MenuItem onClick={onToggleClosed}>
+            {line.isOpen ? <Archive /> : <ArchiveRestore />}
+            {line.isOpen ? "סגור שורה (העבר לארכיון)" : "פתח מחדש"}
+          </MenuItem>
+          <MenuSeparator />
+          <MenuItem variant="destructive" onClick={onDelete}>
+            <Trash2 />
+            מחק
+          </MenuItem>
+        </MenuPopup>
+      </Menu>
     </div>
   );
 }

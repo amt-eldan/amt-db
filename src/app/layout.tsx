@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Heebo } from "next/font/google";
-import { Direction } from "radix-ui";
+import { DirectionProvider } from "@base-ui/react/direction-provider";
+import { ThemeProvider } from "@/components/theme-provider";
 import { Toaster } from "@/components/ui/sonner";
 import "./globals.css";
 
@@ -20,12 +21,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="he" dir="rtl" className={`${heebo.variable} h-full antialiased`}>
-      <body className="min-h-full flex flex-col font-[family-name:var(--font-heebo)]">
-        <Direction.Provider dir="rtl">
-          {children}
-          <Toaster position="top-center" richColors />
-        </Direction.Provider>
+    <html lang="he" dir="rtl" className={`${heebo.variable} h-full antialiased`} suppressHydrationWarning>
+      <body className="min-h-full flex flex-col font-sans">
+        <ThemeProvider>
+          <DirectionProvider direction="rtl">
+            {/* isolate: Base UI portals stack above the app without z-index wars */}
+            <div className="root isolate flex flex-1 flex-col">{children}</div>
+            <Toaster position="top-center" />
+          </DirectionProvider>
+        </ThemeProvider>
       </body>
     </html>
   );

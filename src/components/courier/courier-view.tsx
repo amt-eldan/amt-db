@@ -2,14 +2,28 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, ExternalLink, Plus, Search, Split, Trash2 } from "lucide-react";
+import {
+  Bike,
+  Bot,
+  ExternalLink,
+  FileCheck2,
+  Hourglass,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Search,
+  Split,
+  Trash2,
+  Truck,
+  Wallet,
+} from "lucide-react";
 import { toast } from "sonner";
 import { deleteCourierInvoice } from "@/app/actions/courier";
-import { EditButton } from "@/components/lines/edit-button";
+import { PageHeader } from "@/components/shell/page-header";
+import { StatCard, StatGrid } from "@/components/shell/stat-card";
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
+  AlertDialogClose,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -18,8 +32,16 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Card, CardPanel } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
 import {
   Table,
   TableBody,
@@ -28,6 +50,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tabs, TabsList, TabsTab } from "@/components/ui/tabs";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type {
   CourierAllocationRow,
   CourierInvoiceRow,
@@ -36,7 +60,6 @@ import type {
 import { breakdownTotals, buildBolBreakdown } from "@/lib/courier-breakdown";
 import type { CourierLineOption } from "@/lib/courier-match";
 import { formatDate, formatILS, formatNumber } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { CourierAllocationsSheet } from "./courier-allocations-sheet";
 import { CourierBolBreakdown } from "./courier-bol-breakdown";
 import { CourierInvoiceFormSheet } from "./courier-invoice-form-sheet";
@@ -157,213 +180,231 @@ export function CourierView({
     });
   }
 
+  const actions = (inv: CourierInvoiceRow) => (
+    <div className="flex items-center justify-end gap-0.5">
+      <RowAction label="עריכה" onClick={() => openEdit(inv)}>
+        <Pencil />
+      </RowAction>
+      <RowAction label="שיוך לשורות" onClick={() => setAllocating(inv)}>
+        <Split />
+      </RowAction>
+      <RowAction label="מחיקה" destructive onClick={() => setDeleting(inv)}>
+        <Trash2 />
+      </RowAction>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">חשבוניות בלדר</h1>
-          <p className="text-xs text-muted-foreground">
-            חשבוניות השילוח — כל חשבונית נכנסת למסד רק לאחר אישור, ובאישור נרשמת עלות המשלוח על
-            השורות כדי שהרווח בסיכום החודשי יהיה נכון
-          </p>
-        </div>
-        <Button className="gap-1" onClick={openNew}>
-          <Plus className="size-4" />
-          חשבונית חדשה
-        </Button>
-      </div>
-
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">
-        <StatCard
-          label="ממתינות לאישור"
-          value={String(staged.length)}
-          sub={staged.length > 0 ? "טרם נרשמו במסד" : undefined}
-        />
-        <StatCard label="חשבוניות מאושרות" value={String(filtered.length)} />
-        <StatCard
-          label='סה"כ בשקלים'
-          value={formatILS(totals.ils)}
-          sub={
-            totals.foreign === 0
-              ? undefined
-              : totals.foreign === 1
-                ? "חשבונית אחת במטבע זר לא נכללה"
-                : `${totals.foreign} חשבוניות במטבע זר לא נכללו`
-          }
-        />
-        <StatCard
-          label="עלות משלוח שנרשמה לשורות"
-          value={formatILS(totals.allocated)}
-          sub={`${totals.linesWithCost} שורות`}
-          subTone="muted"
-        />
-      </div>
-
-      <UploadCourierInvoiceButton />
-
-      <StagedCourierList items={staged} lines={lines} />
-
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="flex gap-1 rounded-md border p-0.5" role="tablist" aria-label="תצוגה">
-          <Button
-            type="button"
-            size="sm"
-            role="tab"
-            aria-selected={view === "invoices"}
-            variant={view === "invoices" ? "default" : "ghost"}
-            onClick={() => setView("invoices")}
-          >
-            לפי חשבונית
+    <div className="flex flex-col gap-8">
+      <PageHeader
+        icon={Bike}
+        title="חשבוניות בלדר"
+        description="חשבוניות השילוח — כל חשבונית נכנסת למסד רק לאחר אישור, ובאישור נרשמת עלות המשלוח על השורות כדי שהרווח בסיכום החודשי יהיה נכון"
+        actions={
+          <Button onClick={openNew}>
+            <Plus />
+            חשבונית חדשה
           </Button>
-          <Button
-            type="button"
-            size="sm"
-            role="tab"
-            aria-selected={view === "bol"}
-            variant={view === "bol" ? "default" : "ghost"}
-            onClick={() => setView("bol")}
-          >
-            לפי שטר מטען
-          </Button>
-        </div>
-        <div className="relative flex-1 min-w-56">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
-            placeholder="חיפוש בלדר / מספר חשבונית / שטר מטען / הזמנה..."
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className="ps-9"
+        }
+      >
+        <StatGrid>
+          <StatCard
+            label="ממתינות לאישור"
+            icon={Hourglass}
+            tone={staged.length > 0 ? "warning" : "muted"}
+            value={formatNumber(staged.length)}
+            hint={staged.length > 0 ? "טרם נרשמו במסד" : "הכול מאושר"}
           />
-        </div>
+          <StatCard
+            label="חשבוניות מאושרות"
+            icon={FileCheck2}
+            tone="success"
+            value={formatNumber(filtered.length)}
+          />
+          <StatCard
+            label='סה"כ בשקלים'
+            icon={Wallet}
+            value={<bdi dir="ltr">{formatILS(totals.ils)}</bdi>}
+            hint={
+              totals.foreign === 0 ? undefined : (
+                <span className="text-warning-foreground">
+                  {totals.foreign === 1
+                    ? "חשבונית אחת במטבע זר לא נכללה"
+                    : `${totals.foreign} חשבוניות במטבע זר לא נכללו`}
+                </span>
+              )
+            }
+          />
+          <StatCard
+            label="עלות משלוח שנרשמה לשורות"
+            icon={Truck}
+            tone="info"
+            value={<bdi dir="ltr">{formatILS(totals.allocated)}</bdi>}
+            hint={`${totals.linesWithCost} שורות`}
+          />
+        </StatGrid>
+      </PageHeader>
+
+      <div className="flex flex-col gap-4">
+        <UploadCourierInvoiceButton />
+        <StagedCourierList items={staged} lines={lines} />
       </div>
 
-      {view === "bol" ? (
-        <CourierBolBreakdown breakdown={breakdown} />
-      ) : filtered.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            {invoices.length === 0
-              ? "אין עדיין חשבוניות בלדר מאושרות. אפשר להעלות PDF או להזין חשבונית ידנית."
-              : "לא נמצאו חשבוניות מתאימות לחיפוש."}
-          </CardContent>
-        </Card>
-      ) : (
-        <>
-          {/* Desktop table */}
-          <div className="hidden md:block rounded-lg border overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>בלדר</TableHead>
-                  <TableHead>מס&apos; חשבונית</TableHead>
-                  <TableHead>תאריך</TableHead>
-                  <TableHead>סכום</TableHead>
-                  <TableHead>נרשם לשורות</TableHead>
-                  <TableHead>מקור</TableHead>
-                  <TableHead>מסמך</TableHead>
-                  <TableHead className="w-44">פעולות</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((inv) => (
-                  <TableRow key={inv.id}>
-                    <TableCell>{inv.courier}</TableCell>
-                    <TableCell dir="ltr" className="text-end">{inv.invoiceNumber}</TableCell>
-                    <TableCell dir="ltr" className="text-end whitespace-nowrap">
-                      {formatDate(inv.invoiceDate)}
-                    </TableCell>
-                    <TableCell dir="ltr" className="text-end whitespace-nowrap">
-                      <Amount invoice={inv} />
-                    </TableCell>
-                    <TableCell className="whitespace-nowrap">
-                      <Allocated invoice={inv} />
-                    </TableCell>
-                    <TableCell>
-                      <Source invoice={inv} />
-                    </TableCell>
-                    <TableCell>
-                      <FileLink invoice={inv} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <EditButton onClick={() => openEdit(inv)} />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 gap-1"
-                          onClick={() => setAllocating(inv)}
-                        >
-                          <Split className="size-3.5" />
-                          שיוך
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 gap-1 text-destructive"
-                          onClick={() => setDeleting(inv)}
-                        >
-                          <Trash2 className="size-3.5" />
-                          מחק
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+      <section className="flex flex-col gap-4" aria-label="חשבוניות מאושרות">
+        {/* Per invoice (what we owe each courier) or per bill of lading (what each
+            shipment cost, item by item) — the second is how the couriers print it. */}
+        <div className="flex flex-wrap items-center gap-3">
+          <Tabs value={view} onValueChange={(v) => setView(v as "invoices" | "bol")}>
+            <TabsList aria-label="תצוגה">
+              <TabsTab value="invoices">
+                <ReceiptText className="size-4" />
+                לפי חשבונית
+              </TabsTab>
+              <TabsTab value="bol">
+                <Truck className="size-4" />
+                לפי שטר מטען
+              </TabsTab>
+            </TabsList>
+          </Tabs>
+          <InputGroup className="min-w-56 flex-1 sm:max-w-md">
+            <InputGroupAddon>
+              <Search />
+            </InputGroupAddon>
+            <InputGroupInput
+              type="search"
+              aria-label="חיפוש"
+              placeholder="חיפוש בלדר / מספר חשבונית / שטר מטען / הזמנה..."
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </InputGroup>
+          {search.trim() && (
+            <span className="text-xs text-muted-foreground tabular-nums">
+              {view === "bol"
+                ? `${breakdown.rows.length} שטרי מטען`
+                : `${filtered.length} מתוך ${invoices.length} חשבוניות`}
+            </span>
+          )}
+        </div>
 
-          {/* Mobile cards */}
-          <div className="md:hidden flex flex-col gap-2">
-            {filtered.map((inv) => (
-              <Card key={inv.id} className="py-3">
-                <CardContent className="px-3 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium truncate">{inv.courier}</span>
-                    <span className="text-sm whitespace-nowrap" dir="ltr">
-                      <Amount invoice={inv} />
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span dir="ltr" className="text-start">{inv.invoiceNumber}</span>
-                    <span dir="ltr" className="text-start">{formatDate(inv.invoiceDate)}</span>
-                    <span className="col-span-2">
-                      <Allocated invoice={inv} />
-                    </span>
-                  </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1">
-                      <EditButton onClick={() => openEdit(inv)} />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1"
-                        onClick={() => setAllocating(inv)}
-                      >
-                        <Split className="size-3.5" />
-                        שיוך
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1 text-destructive"
-                        onClick={() => setDeleting(inv)}
-                      >
-                        <Trash2 className="size-3.5" />
-                        מחק
-                      </Button>
+        {view === "bol" ? (
+          <CourierBolBreakdown breakdown={breakdown} />
+        ) : filtered.length === 0 ? (
+          <Empty className="rounded-2xl border border-dashed">
+            <EmptyHeader>
+              <EmptyMedia variant="icon">
+                {invoices.length === 0 ? <ReceiptText /> : <Search />}
+              </EmptyMedia>
+              <EmptyTitle>
+                {invoices.length === 0 ? "אין עדיין חשבוניות בלדר מאושרות" : "לא נמצאו תוצאות"}
+              </EmptyTitle>
+              <EmptyDescription>
+                {invoices.length === 0
+                  ? "אפשר להעלות PDF או להזין חשבונית ידנית."
+                  : "לא נמצאו חשבוניות מתאימות לחיפוש."}
+              </EmptyDescription>
+            </EmptyHeader>
+            <EmptyContent>
+              {invoices.length === 0 ? (
+                <Button variant="outline" onClick={openNew}>
+                  <Plus />
+                  חשבונית חדשה
+                </Button>
+              ) : (
+                <Button variant="outline" onClick={() => setSearch("")}>
+                  ניקוי החיפוש
+                </Button>
+              )}
+            </EmptyContent>
+          </Empty>
+        ) : (
+          <>
+            {/* Desktop table */}
+            <div className="hidden overflow-hidden rounded-2xl border bg-card shadow-xs/5 md:block">
+              <Table className="tabular-nums">
+                <TableHeader className="bg-muted/50">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>בלדר</TableHead>
+                    <TableHead>מס&apos; חשבונית</TableHead>
+                    <TableHead>תאריך</TableHead>
+                    <TableHead className="text-end">סכום</TableHead>
+                    <TableHead>נרשם לשורות</TableHead>
+                    <TableHead>מקור</TableHead>
+                    <TableHead>מסמך</TableHead>
+                    <TableHead className="w-28">
+                      <span className="sr-only">פעולות</span>
+                    </TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((inv) => (
+                    <TableRow key={inv.id} className="group/row">
+                      <TableCell className="font-medium">
+                        <span className="flex items-center gap-2.5">
+                          <CourierAvatar name={inv.courier} />
+                          {inv.courier}
+                        </span>
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-end font-mono text-[13px]">
+                        {inv.invoiceNumber}
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-end whitespace-nowrap text-muted-foreground">
+                        {formatDate(inv.invoiceDate)}
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-start whitespace-nowrap font-semibold">
+                        <Amount invoice={inv} />
+                      </TableCell>
+                      <TableCell className="whitespace-nowrap">
+                        <Allocated invoice={inv} />
+                      </TableCell>
+                      <TableCell>
+                        <Source invoice={inv} />
+                      </TableCell>
+                      <TableCell>
+                        <FileLink invoice={inv} />
+                      </TableCell>
+                      <TableCell>{actions(inv)}</TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
+
+            {/* Mobile cards */}
+            <div className="flex flex-col gap-2 md:hidden">
+              {filtered.map((inv) => (
+                <Card key={inv.id}>
+                  <CardPanel className="flex flex-col gap-3 p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2.5">
+                        <CourierAvatar name={inv.courier} />
+                        <span className="truncate font-medium">{inv.courier}</span>
+                      </span>
+                      <span className="text-sm font-semibold whitespace-nowrap tabular-nums" dir="ltr">
+                        <Amount invoice={inv} />
+                      </span>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <FileLink invoice={inv} />
-                      <Source invoice={inv} />
+                    <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
+                      <span dir="ltr" className="text-start font-mono">{inv.invoiceNumber}</span>
+                      <span dir="ltr" className="text-start">{formatDate(inv.invoiceDate)}</span>
+                      <span className="col-span-2">
+                        <Allocated invoice={inv} />
+                      </span>
                     </div>
-                  </div>
-                </CardContent>
-              </Card>
-            ))}
-          </div>
-        </>
-      )}
+                    <div className="flex items-center justify-between gap-2 border-t pt-2">
+                      <div className="flex items-center gap-2">
+                        <FileLink invoice={inv} />
+                        <Source invoice={inv} />
+                      </div>
+                      {actions(inv)}
+                    </div>
+                  </CardPanel>
+                </Card>
+              ))}
+            </div>
+          </>
+        )}
+      </section>
 
       <CourierInvoiceFormSheet
         open={formOpen}
@@ -393,17 +434,63 @@ export function CourierView({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
+            <AlertDialogClose render={<Button variant="ghost" />}>ביטול</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="destructive" />} onClick={confirmDelete}>
+              <Trash2 />
               מחק
-            </AlertDialogAction>
+            </AlertDialogClose>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
     </div>
+  );
+}
+
+/** An icon-only row action with its name in a tooltip (and for screen readers). */
+function RowAction({
+  label,
+  destructive,
+  onClick,
+  children,
+}: {
+  label: string;
+  destructive?: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            size="icon-sm"
+            variant="ghost"
+            aria-label={label}
+            onClick={onClick}
+            className={
+              destructive
+                ? "text-muted-foreground hover:bg-destructive/8 hover:text-destructive-foreground"
+                : "text-muted-foreground hover:text-foreground"
+            }
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipPopup>{label}</TooltipPopup>
+    </Tooltip>
+  );
+}
+
+/** The courier's initial on a tinted tile — a quick visual anchor in a long list. */
+function CourierAvatar({ name }: { name: string }) {
+  return (
+    <span
+      aria-hidden
+      className="flex size-7 shrink-0 items-center justify-center rounded-lg bg-primary/8 text-xs font-semibold text-primary uppercase dark:bg-primary/16"
+    >
+      {name.trim().charAt(0) || "?"}
+    </span>
   );
 }
 
@@ -421,16 +508,13 @@ function Amount({ invoice }: { invoice: CourierInvoiceRow }) {
 /** What reached the order lines — the number that actually moves the profit. */
 function Allocated({ invoice }: { invoice: CourierInvoiceRow }) {
   if (invoice.allocatedLines === 0) {
-    return (
-      <Badge variant="outline" className="text-amber-600 border-amber-300 font-normal">
-        לא שויך
-      </Badge>
-    );
+    return <Badge variant="warning">לא שויך</Badge>;
   }
   return (
-    <span className="text-sm">
-      <bdi dir="ltr">{formatILS(invoice.allocatedTotal)}</bdi>
-      <span className="text-xs text-muted-foreground"> · {invoice.allocatedLines} שורות</span>
+    <span className="inline-flex items-center gap-1.5 text-sm">
+      <span className="size-1.5 rounded-full bg-success" aria-hidden />
+      <bdi dir="ltr" className="font-medium">{formatILS(invoice.allocatedTotal)}</bdi>
+      <span className="text-xs text-muted-foreground">· {invoice.allocatedLines} שורות</span>
     </span>
   );
 }
@@ -438,13 +522,17 @@ function Allocated({ invoice }: { invoice: CourierInvoiceRow }) {
 function Source({ invoice }: { invoice: CourierInvoiceRow }) {
   if (invoice.source === "extracted") {
     return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap">
-        <Bot className="size-3.5 shrink-0" />
+      <Badge variant="info" className="font-normal">
+        <Bot />
         חולץ מ-PDF
-      </span>
+      </Badge>
     );
   }
-  return <span className="text-xs text-muted-foreground">ידני</span>;
+  return (
+    <Badge variant="secondary" className="font-normal">
+      ידני
+    </Badge>
+  );
 }
 
 function FileLink({ invoice }: { invoice: CourierInvoiceRow }) {
@@ -454,46 +542,12 @@ function FileLink({ invoice }: { invoice: CourierInvoiceRow }) {
       href={`/api/courier-invoices/${invoice.id}/file`}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-xs underline underline-offset-4 hover:text-foreground"
+      className="inline-flex items-center gap-1 rounded text-xs text-primary underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
     >
       <ExternalLink className="size-3.5 shrink-0" />
       <bdi dir="ltr" className="max-w-32 truncate">
         {invoice.fileName ?? "PDF"}
       </bdi>
     </a>
-  );
-}
-
-function StatCard({
-  label,
-  value,
-  sub,
-  subTone = "warning",
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  /** Amber by default — a sub-line is usually something to act on, not a caption. */
-  subTone?: "warning" | "muted";
-}) {
-  return (
-    <Card className="py-3">
-      <CardContent className="px-4">
-        <p dir="ltr" className="text-xl font-bold text-end">
-          {value}
-        </p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-        {sub && (
-          <p
-            className={cn(
-              "text-xs mt-0.5",
-              subTone === "warning" ? "text-amber-600" : "text-muted-foreground",
-            )}
-          >
-            {sub}
-          </p>
-        )}
-      </CardContent>
-    </Card>
   );
 }

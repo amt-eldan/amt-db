@@ -1,8 +1,8 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, Check, Loader2Icon, Receipt, X } from "lucide-react";
+import { AlertTriangle, CircleCheck, CircleX, Receipt, Save } from "lucide-react";
 import { toast } from "sonner";
 import { applyPurchaseOrder } from "@/app/actions/purchase-order";
 import {
@@ -10,8 +10,17 @@ import {
   CURRENCY_SYMBOLS,
   type PurchaseCurrency,
 } from "@/lib/currency";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -20,6 +29,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { PdfDropzone } from "./pdf-dropzone";
 
 /** One purchase-order line and the order line it would land on. */
 interface Proposal {
@@ -69,7 +79,6 @@ interface Preview {
  */
 export function UploadPurchaseOrderButton() {
   const router = useRouter();
-  const inputRef = useRef<HTMLInputElement>(null);
   const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState<Preview | null>(null);
   const [applying, startApply] = useTransition();
@@ -147,146 +156,145 @@ export function UploadPurchaseOrderButton() {
   }
 
   return (
-    <div className="flex flex-col gap-3">
-      <div className="flex flex-wrap items-center gap-3 rounded-lg border p-3">
-        <Receipt className="size-5 text-muted-foreground shrink-0" />
-        <p className="text-sm text-muted-foreground flex-1 min-w-48">
-          <span className="font-medium text-foreground">הזמנת רכש שלנו לספק</span> — מכאן נקלט
-          מחיר הקנייה ליחידה. זה לא המסך להזמנות שלקוחות שולחים אלינו.
-        </p>
-        <Button
-          type="button"
-          variant="outline"
-          disabled={uploading || applying}
-          onClick={() => inputRef.current?.click()}
-        >
-          {uploading ? <Loader2Icon className="animate-spin" /> : null}
-          {uploading ? "מחלץ..." : "העלאת הזמנת רכש"}
-        </Button>
-        <input
-          ref={inputRef}
-          type="file"
-          accept="application/pdf"
-          hidden
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            e.target.value = "";
-            if (file) void upload(file);
-          }}
-        />
-      </div>
+    <div className="flex flex-col gap-4">
+      <PdfDropzone
+        compact
+        tone="info"
+        multiple={false}
+        icon={Receipt}
+        title="הזמנת רכש שלנו לספק"
+        description="מכאן נקלט מחיר הקנייה ליחידה. זה לא המסך להזמנות שלקוחות שולחים אלינו."
+        buttonLabel="העלאת הזמנת רכש"
+        busyLabel="מחלץ..."
+        busy={uploading}
+        disabled={applying}
+        onFiles={(files) => {
+          const file = files?.[0];
+          if (file) void upload(file);
+        }}
+      />
 
       {preview && (
-        <div className="flex flex-col gap-3 rounded-lg border p-3">
-          <div className="flex flex-wrap items-center gap-2 text-sm">
-            <Badge variant="secondary" dir="ltr">
-              {preview.poNumber}
-            </Badge>
-            <span className="font-medium">{preview.supplier || "ספק לא זוהה"}</span>
-            <Badge variant="outline">
-              {CURRENCY_SYMBOLS[preview.currency]} {CURRENCY_LABELS[preview.currency]}
-            </Badge>
-            {preview.orderDate && (
-              <span className="text-muted-foreground" dir="ltr">
-                {preview.orderDate}
-              </span>
+        <Card className="overflow-hidden">
+          <CardHeader className="border-b">
+            <CardTitle className="flex flex-wrap items-center gap-2 text-base">
+              <Badge variant="info" size="lg" dir="ltr">
+                {preview.poNumber}
+              </Badge>
+              <span>{preview.supplier || "ספק לא זוהה"}</span>
+              <Badge variant="outline">
+                {CURRENCY_SYMBOLS[preview.currency]} {CURRENCY_LABELS[preview.currency]}
+              </Badge>
+              {preview.orderDate && (
+                <span className="text-sm font-normal text-muted-foreground tabular-nums" dir="ltr">
+                  {preview.orderDate}
+                </span>
+              )}
+            </CardTitle>
+            <CardDescription>
+              <span className="font-medium text-foreground tabular-nums">{preview.matchable}</span> מתוך{" "}
+              <span className="tabular-nums">{preview.proposals.length}</span> שורות ישויכו. שום דבר לא
+              נשמר עד הלחיצה על &quot;שמור&quot;.
+            </CardDescription>
+          </CardHeader>
+
+          <CardPanel className="flex flex-col gap-4 pt-4">
+            {preview.warnings.length > 0 && (
+              <Alert variant="warning">
+                <AlertTriangle />
+                <AlertTitle>לבדיקה</AlertTitle>
+                <AlertDescription>
+                  <ul className="list-disc space-y-0.5 ps-4">
+                    {preview.warnings.map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                </AlertDescription>
+              </Alert>
             )}
-            <span className="text-muted-foreground">
-              · {preview.matchable} מתוך {preview.proposals.length} שורות ישויכו
-            </span>
-          </div>
 
-          {preview.warnings.length > 0 && (
-            <ul className="flex flex-col gap-1">
-              {preview.warnings.map((w, i) => (
-                <li key={i} className="flex gap-1.5 text-xs text-amber-700 dark:text-amber-500">
-                  <AlertTriangle className="size-3.5 shrink-0 mt-0.5" />
-                  <span>{w}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-
-          <div className="rounded-md border overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="w-8">#</TableHead>
-                  <TableHead>P/N</TableHead>
-                  <TableHead>כמות בהזמנת הרכש</TableHead>
-                  <TableHead>כמות בשורה</TableHead>
-                  <TableHead>מחיר ליח&apos;</TableHead>
-                  <TableHead>ישויך לשורה</TableHead>
-                  <TableHead>הערות</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {preview.proposals.map((p) => (
-                  <TableRow key={p.index} className={p.ok ? undefined : "opacity-70"}>
-                    <TableCell className="text-muted-foreground">{p.index}</TableCell>
-                    <TableCell dir="ltr" className="font-mono text-xs">
-                      {p.pn ?? p.sku ?? "—"}
-                    </TableCell>
-                    <TableCell dir="ltr">{p.qty ?? "—"}</TableCell>
-                    <TableCell
-                      dir="ltr"
-                      className={
-                        p.ok && p.qty !== null && p.lineQty && Number(p.lineQty) !== p.qty
-                          ? "text-amber-700 dark:text-amber-500 font-medium"
-                          : "text-muted-foreground"
-                      }
-                    >
-                      {p.ok ? (p.lineQty ?? "ריק — יתמלא") : "—"}
-                    </TableCell>
-                    <TableCell dir="ltr" className="whitespace-nowrap">
-                      {p.unitCost === null ? "—" : `${CURRENCY_SYMBOLS[preview.currency]}${p.unitCost}`}
-                    </TableCell>
-                    <TableCell>
-                      {p.ok && p.lineId !== null ? (
-                        <span className="flex items-center gap-1.5">
-                          <Check className="size-3.5 text-emerald-600 shrink-0" />
-                          <span className="text-xs">
-                            <bdi dir="ltr">{p.orderNumber}</bdi>
-                            {p.customerName ? ` · ${p.customerName}` : ""}
-                          </span>
-                        </span>
-                      ) : (
-                        <span className="flex items-center gap-1.5">
-                          <X className="size-3.5 text-destructive shrink-0" />
-                          <span className="text-xs text-muted-foreground">לא ישויך</span>
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell className="text-xs text-muted-foreground max-w-64">
-                      {p.reason ?? p.warnings?.join(" · ") ?? (p.tieBrokenBy === "qty" ? "הותאם לפי כמות" : "")}
-                    </TableCell>
+            <div className="overflow-hidden rounded-xl border">
+              <Table>
+                <TableHeader className="bg-muted/50">
+                  <TableRow>
+                    <TableHead className="w-8">#</TableHead>
+                    <TableHead>P/N</TableHead>
+                    <TableHead>כמות בהזמנת הרכש</TableHead>
+                    <TableHead>כמות בשורה</TableHead>
+                    <TableHead>מחיר ליח&apos;</TableHead>
+                    <TableHead>ישויך לשורה</TableHead>
+                    <TableHead>הערות</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
+                </TableHeader>
+                <TableBody>
+                  {preview.proposals.map((p) => (
+                    <TableRow key={p.index} className={p.ok ? undefined : "bg-muted/30 text-muted-foreground"}>
+                      <TableCell className="text-muted-foreground tabular-nums">{p.index}</TableCell>
+                      <TableCell dir="ltr" className="font-mono text-xs">
+                        {p.pn ?? p.sku ?? "—"}
+                      </TableCell>
+                      <TableCell dir="ltr" className="tabular-nums">{p.qty ?? "—"}</TableCell>
+                      <TableCell
+                        dir="ltr"
+                        className={
+                          p.ok && p.qty !== null && p.lineQty && Number(p.lineQty) !== p.qty
+                            ? "font-medium text-warning-foreground tabular-nums"
+                            : "text-muted-foreground tabular-nums"
+                        }
+                      >
+                        {p.ok ? (p.lineQty ?? "ריק — יתמלא") : "—"}
+                      </TableCell>
+                      <TableCell dir="ltr" className="whitespace-nowrap tabular-nums">
+                        {p.unitCost === null ? "—" : `${CURRENCY_SYMBOLS[preview.currency]}${p.unitCost}`}
+                      </TableCell>
+                      <TableCell>
+                        {p.ok && p.lineId !== null ? (
+                          <span className="flex items-center gap-1.5">
+                            <CircleCheck className="size-3.5 shrink-0 text-success" />
+                            <span className="text-xs">
+                              <bdi dir="ltr">{p.orderNumber}</bdi>
+                              {p.customerName ? ` · ${p.customerName}` : ""}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="flex items-center gap-1.5">
+                            <CircleX className="size-3.5 shrink-0 text-destructive" />
+                            <span className="text-xs text-muted-foreground">לא ישויך</span>
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell className="max-w-64 whitespace-normal text-xs text-muted-foreground">
+                        {p.reason ?? p.warnings?.join(" · ") ?? (p.tieBrokenBy === "qty" ? "הותאם לפי כמות" : "")}
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
 
-          <div className="flex items-center gap-2">
+            <p className="text-xs leading-relaxed text-muted-foreground">
+              {preview.currency === "ILS"
+                ? "המחירים בשקלים ונרשמים כמחיר הקנייה, אלא אם כבר הוזן מחיר ידני."
+                : `המחירים נשמרים ב${CURRENCY_LABELS[preview.currency]}. ההמרה לשקלים נעשית בשער היציג של בנק ישראל לתאריך המסירה — שורה שעוד לא נמסרה תקבל את הסכום בשקלים כשהספקית תאשר מסירה.`}{" "}
+              הכמות והמחיר מהזמנת הרכש נשמרים גם בנפרד, להשוואה מול מה שהוזן ידנית בסיכום החודשי.
+            </p>
+          </CardPanel>
+
+          <CardFooter className="gap-2 border-t bg-muted/40 py-3 in-[[data-slot=card]:has(>[data-slot=card-panel])]:pt-3">
             <Button
               type="button"
+              loading={applying}
               disabled={applying || preview.matchable === 0}
               onClick={apply}
             >
-              {applying ? <Loader2Icon className="animate-spin" /> : null}
+              <Save />
               שמור מחירי קנייה ({preview.matchable})
             </Button>
             <Button type="button" variant="ghost" disabled={applying} onClick={() => setPreview(null)}>
               בטל
             </Button>
-          </div>
-
-          <p className="text-xs text-muted-foreground">
-            {preview.currency === "ILS"
-              ? "המחירים בשקלים ונרשמים כמחיר הקנייה, אלא אם כבר הוזן מחיר ידני."
-              : `המחירים נשמרים ב${CURRENCY_LABELS[preview.currency]}. ההמרה לשקלים נעשית בשער היציג של בנק ישראל לתאריך המסירה — שורה שעוד לא נמסרה תקבל את הסכום בשקלים כשהספקית תאשר מסירה.`}{" "}
-            הכמות והמחיר מהזמנת הרכש נשמרים גם בנפרד, להשוואה מול מה שהוזן ידנית בסיכום החודשי.
-          </p>
-        </div>
+          </CardFooter>
+        </Card>
       )}
     </div>
   );

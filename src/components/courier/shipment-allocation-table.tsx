@@ -134,39 +134,39 @@ export function ShipmentAllocationTable({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="flex flex-wrap items-center gap-2 text-xs">
-        <Badge variant="secondary" className="font-normal">
-          משויך: <bdi dir="ltr" className="font-medium">{formatILS(totals.allocated)}</bdi>
+      <div className="flex flex-wrap items-center gap-1.5 text-xs tabular-nums">
+        <Badge variant="info" size="lg" className="font-normal">
+          משויך: <bdi dir="ltr" className="font-semibold">{formatILS(totals.allocated)}</bdi>
         </Badge>
-        <Badge variant="secondary" className="font-normal">
-          שורות שיקבלו עלות משלוח: {totals.lines}
+        <Badge variant="secondary" size="lg" className="font-normal">
+          שורות שיקבלו עלות משלוח: <span className="font-semibold">{totals.lines}</span>
         </Badge>
         {totals.unmatched > 0 && (
-          <Badge variant="outline" className="font-normal text-amber-600 border-amber-300">
+          <Badge variant="warning" size="lg" className="font-normal">
             {totals.unmatched} משלוחים ללא שורה
           </Badge>
         )}
         {totals.pendingGuesses > 0 && (
-          <Badge variant="outline" className="font-normal text-amber-700 border-amber-400">
+          <Badge variant="warning" size="lg" className="font-normal">
             {totals.pendingGuesses === 1
               ? "שיוך משוער אחד ממתין לאישור"
               : `${totals.pendingGuesses} שיוכים משוערים ממתינים לאישור`}
           </Badge>
         )}
         {totals.vat !== 0 && (
-          <Badge variant="secondary" className="font-normal">
+          <Badge variant="secondary" size="lg" className="font-normal">
             מע&quot;מ בפירוט: <bdi dir="ltr" className="font-medium">{formatILS(totals.vat)}</bdi>
           </Badge>
         )}
         {totals.unreconciled > 0 && (
-          <Badge variant="outline" className="font-normal text-amber-600 border-amber-300">
+          <Badge variant="warning" size="lg" className="font-normal">
             {totals.unreconciled === 1
               ? "פירוט אחד אינו מסתכם לעלות המשלוח"
               : `${totals.unreconciled} פירוטים אינם מסתכמים לעלות המשלוח`}
           </Badge>
         )}
         {totals.difference !== null && Math.abs(totals.difference) >= 0.01 && (
-          <span className="flex items-center gap-1 text-amber-600">
+          <span className="flex items-center gap-1 text-warning-foreground">
             <TriangleAlert className="size-3.5 shrink-0" />
             הפרש מסכום החשבונית: <bdi dir="ltr">{formatILS(totals.difference)}</bdi> (ייתכן שההפרש
             הוא מע&quot;מ)
@@ -175,16 +175,17 @@ export function ShipmentAllocationTable({
       </div>
 
       {currency !== "ILS" && (
-        <p className="text-xs text-destructive">
+        <p className="flex items-center gap-1.5 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2 text-xs text-destructive-foreground">
+          <TriangleAlert className="size-3.5 shrink-0" />
           החשבונית במטבע {currency} — לא ניתן לשייך עלות משלוח שאינה בשקלים. יש להזין את הסכום
           בשקלים לפני אישור.
         </p>
       )}
 
-      <div className="rounded-lg border bg-background overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
+      <div className="overflow-hidden rounded-xl border bg-card shadow-xs/5">
+        <Table className="scrollbar-thin">
+          <TableHeader className="bg-muted/50">
+            <TableRow className="hover:bg-transparent">
               <TableHead className="w-40">שטר מטען</TableHead>
               <TableHead className="w-28">אסמכתא</TableHead>
               <TableHead>תיאור</TableHead>
@@ -196,7 +197,7 @@ export function ShipmentAllocationTable({
           <TableBody>
             {shipments.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} className="text-center text-sm text-muted-foreground py-6">
+                <TableCell colSpan={6} className="py-10 text-center text-sm whitespace-normal text-muted-foreground">
                   אין משלוחים בחשבונית. אפשר להוסיף שורה ולשייך את העלות ידנית.
                 </TableCell>
               </TableRow>
@@ -212,14 +213,15 @@ export function ShipmentAllocationTable({
               <React.Fragment key={i}>
                 <TableRow
                   className={cn(
-                    shipment.lineId === null && "bg-amber-50/40 dark:bg-amber-950/10",
-                    guess && "bg-amber-100/50 dark:bg-amber-950/30",
+                    "align-top",
+                    shipment.lineId === null && "bg-warning/5",
+                    guess && "bg-warning/10",
                   )}
                 >
                   <TableCell>
                     <Input
+                      size="sm"
                       dir="ltr"
-                      className="h-8"
                       disabled={disabled}
                       value={shipment.bol ?? ""}
                       onChange={(e) => set(i, "bol", e.target.value)}
@@ -227,8 +229,8 @@ export function ShipmentAllocationTable({
                   </TableCell>
                   <TableCell>
                     <Input
+                      size="sm"
                       dir="ltr"
-                      className="h-8"
                       disabled={disabled}
                       value={shipment.reference ?? ""}
                       onChange={(e) => set(i, "reference", e.target.value)}
@@ -236,7 +238,7 @@ export function ShipmentAllocationTable({
                   </TableCell>
                   <TableCell>
                     <Input
-                      className="h-8"
+                      size="sm"
                       disabled={disabled}
                       value={shipment.description ?? ""}
                       onChange={(e) => set(i, "description", e.target.value)}
@@ -244,8 +246,9 @@ export function ShipmentAllocationTable({
                   </TableCell>
                   <TableCell>
                     <Input
+                      size="sm"
                       dir="ltr"
-                      className="h-8"
+                      className="tabular-nums"
                       inputMode="decimal"
                       placeholder={shipment.charges.length > 0 ? "מסכום הפירוט" : undefined}
                       disabled={disabled}
@@ -254,7 +257,7 @@ export function ShipmentAllocationTable({
                     />
                     <button
                       type="button"
-                      className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground underline-offset-2 hover:underline"
+                      className="mt-1.5 flex items-center gap-1 rounded text-[11px] text-muted-foreground hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
                       onClick={() => toggle(i)}
                       aria-expanded={open}
                     >
@@ -277,8 +280,8 @@ export function ShipmentAllocationTable({
                       onChange={(lineId) => setLine(i, lineId)}
                     />
                     {guess && (
-                      <div className="mt-1 flex flex-col gap-1 rounded-md border border-amber-300 bg-amber-50/60 p-1.5 dark:border-amber-800 dark:bg-amber-950/20">
-                        <p className="flex items-start gap-1 text-[11px] text-amber-700 dark:text-amber-500">
+                      <div className="mt-1.5 flex flex-col gap-1.5 rounded-lg border border-warning/40 bg-warning/8 p-2">
+                        <p className="flex items-start gap-1 text-[11px] whitespace-normal text-warning-foreground">
                           <TriangleAlert className="mt-px size-3 shrink-0" />
                           <span>
                             שיוך משוער — לפי ספק ותאריך בלבד, לא לפי מספר מעקב. העלות{" "}
@@ -289,8 +292,8 @@ export function ShipmentAllocationTable({
                           <Button
                             type="button"
                             variant="outline"
-                            size="sm"
-                            className="h-6 gap-1 border-amber-400 px-2 text-[11px] text-amber-800 dark:text-amber-400"
+                            size="xs"
+                            className="border-warning/50 text-warning-foreground"
                             disabled={disabled}
                             onClick={() => accept(i)}
                           >
@@ -304,7 +307,7 @@ export function ShipmentAllocationTable({
                       </div>
                     )}
                     {line?.shippingCost && (
-                      <p className="mt-1 text-[11px] text-muted-foreground">
+                      <p className="mt-1 text-[11px] whitespace-normal text-muted-foreground">
                         לשורה רשומה כבר עלות משלוח {formatILS(line.shippingCost)} — היא תחושב מחדש
                         לפי השיוכים
                       </p>
@@ -314,8 +317,9 @@ export function ShipmentAllocationTable({
                     <Button
                       type="button"
                       variant="ghost"
-                      size="icon"
-                      className="size-7 text-muted-foreground"
+                      size="icon-sm"
+                      className="text-muted-foreground hover:text-destructive"
+                      aria-label="הסר משלוח"
                       disabled={disabled}
                       onClick={() => remove(i)}
                     >
@@ -325,7 +329,7 @@ export function ShipmentAllocationTable({
                 </TableRow>
                 {open && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={6} className="pt-0">
+                    <TableCell colSpan={6} className="pt-0 whitespace-normal">
                       <ShipmentChargesEditor
                         shipment={shipment}
                         disabled={disabled}

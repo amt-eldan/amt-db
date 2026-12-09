@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { updateCourierAllocations } from "@/app/actions/courier";
+import { Split } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import {
   Sheet,
@@ -11,6 +12,7 @@ import {
   SheetDescription,
   SheetFooter,
   SheetHeader,
+  SheetPanel,
   SheetTitle,
 } from "@/components/ui/sheet";
 import type { CourierAllocationRow, CourierInvoiceRow } from "@/db/queries";
@@ -37,7 +39,8 @@ export function CourierAllocationsSheet({
 }) {
   return (
     <Sheet open={!!invoice} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent side="left" className="w-full sm:max-w-3xl overflow-y-auto">
+      {/* "right" is the logical end: in RTL that is the physical left, away from the sidebar, as before. */}
+      <SheetContent side="right" variant="inset" className="sm:max-w-4xl">
         {invoice && (
           <AllocationsForm
             key={invoice.id}
@@ -105,13 +108,16 @@ function AllocationsForm({
   return (
     <>
       <SheetHeader>
+        <span className="mb-1 flex size-10 items-center justify-center rounded-xl bg-primary/8 text-primary">
+          <Split className="size-5" />
+        </span>
         <SheetTitle>שיוך עלות משלוח</SheetTitle>
         <SheetDescription>
           {invoice.courier} · {invoice.invoiceNumber} — העלות שתירשם לשורות היא מה שמופיע כאן.
         </SheetDescription>
       </SheetHeader>
 
-      <div className="px-4 pb-4">
+      <SheetPanel>
         <ShipmentAllocationTable
           shipments={shipments}
           lines={lines}
@@ -120,14 +126,14 @@ function AllocationsForm({
           disabled={pending}
           onChange={setShipments}
         />
-      </div>
+      </SheetPanel>
 
-      <SheetFooter className="flex-row gap-2">
-        <Button onClick={save} disabled={pending} className="flex-1">
-          {pending ? "שומר..." : "שמור שיוך"}
-        </Button>
-        <Button variant="outline" onClick={onClose} disabled={pending}>
+      <SheetFooter>
+        <Button variant="ghost" onClick={onClose} disabled={pending}>
           ביטול
+        </Button>
+        <Button onClick={save} loading={pending}>
+          שמור שיוך
         </Button>
       </SheetFooter>
     </>

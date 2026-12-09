@@ -2,11 +2,34 @@
 
 import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Download, Search, X } from "lucide-react";
+import {
+  CalendarRange,
+  ChevronLeft,
+  ChevronRight,
+  Coins,
+  Download,
+  FileSearch,
+  ListOrdered,
+  Search,
+  ShoppingCart,
+  Truck,
+  X,
+} from "lucide-react";
 import { LineEditSheet } from "@/components/lines/line-edit-sheet";
+import { PageHeader } from "@/components/shell/page-header";
+import { StatCard, StatGrid } from "@/components/shell/stat-card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { Group } from "@/components/ui/group";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Label } from "@/components/ui/label";
 import {
   Select,
   SelectContent,
@@ -15,6 +38,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { LineRow } from "@/db/queries";
 import { downloadCsv, toCsv, type CsvCell } from "@/lib/csv";
 import { formatDate, formatILS, formatMonth } from "@/lib/format";
@@ -169,116 +193,197 @@ export function MonthlyView({
     downloadCsv(`סיכום-${selected}.csv`, toCsv(headers, body));
   }
 
+  // `months` is newest first, so "earlier" is one step further down the list.
+  const index = months.indexOf(selected);
+  const earlier = index >= 0 && index < months.length - 1 ? months[index + 1] : null;
+  const later = index > 0 ? months[index - 1] : null;
+  const goTo = (ym: string) => router.push(`/monthly?month=${ym}`);
+  const monthItems = months.map((m) => ({ value: m, label: formatMonth(m) }));
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">סיכום חודשי</h1>
-          <p className="text-xs text-muted-foreground">
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="סיכום חודשי"
+        icon={CalendarRange}
+        description={
+          <>
             לפי חודש קבלת ההזמנה מהלקוח
             {includeOpen ? " · כולל שורות פתוחות" : " · שורות סגורות בלבד"}
             {searching && " · הסכומים מסוננים לפי החיפוש"}
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-2 text-sm">
-            <Switch id="include-open" checked={includeOpen} onCheckedChange={setIncludeOpen} />
-            <label htmlFor="include-open" className="text-muted-foreground cursor-pointer">
-              כולל פתוחות
-            </label>
-          </div>
-          <div className="flex items-center gap-2 text-sm">
-            <Switch id="gaps-only" checked={gapsOnly} onCheckedChange={setGapsOnly} />
-            <label
-              htmlFor="gaps-only"
-              className={cn(
-                "cursor-pointer",
-                gapsInMonth > 0 ? "text-amber-700 dark:text-amber-500" : "text-muted-foreground",
-              )}
-              title="שורות שבהן הכמות או המחיר שהוזנו שונים ממה שמופיע בהזמנת הרכש לספק"
+          </>
+        }
+        actions={
+          <>
+            <Group aria-label="בחירת חודש">
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="החודש הקודם"
+                disabled={!earlier}
+                onClick={() => earlier && goTo(earlier)}
+              >
+                <ChevronRight />
+              </Button>
+              <Select
+                value={selected}
+                items={monthItems}
+                onValueChange={(v) => v && goTo(v)}
+              >
+                <SelectTrigger className="w-40 rounded-none">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {monthItems.map((m) => (
+                    <SelectItem key={m.value} value={m.value}>
+                      {m.label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+              <Button
+                variant="outline"
+                size="icon"
+                aria-label="החודש הבא"
+                disabled={!later}
+                onClick={() => later && goTo(later)}
+              >
+                <ChevronLeft />
+              </Button>
+            </Group>
+            <Button variant="outline" onClick={exportCsv} disabled={computed.length === 0}>
+              <Download />
+              ייצוא CSV
+            </Button>
+          </>
+        }
+      >
+        <StatGrid>
+          <StatCard
+            label='סה"כ מכירות'
+            icon={ShoppingCart}
+            value={<span dir="ltr">{formatILS(totals.sale)}</span>}
+            hint={openShown > 0 ? `כולל ${openShown} שורות שעדיין פתוחות` : "שורות סגורות"}
+          />
+          <StatCard
+            label='סה"כ רווח'
+            icon={Coins}
+            tone={totals.profit >= 0 ? "success" : "danger"}
+            value={
+              <span
+                dir="ltr"
+                className={totals.profit >= 0 ? "text-success-foreground" : "text-destructive-foreground"}
+              >
+                {formatILS(totals.profit)}
+              </span>
+            }
+            hint={
+              totals.pendingCount > 0 ? (
+                <span className="text-warning-foreground">
+                  {totals.pendingCount} שורות ממתינות למחיר קנייה
+                </span>
+              ) : totals.sale > 0 ? (
+                `שיעור רווח ${((totals.profit / totals.sale) * 100).toFixed(1)}%`
+              ) : undefined
+            }
+          />
+          <StatCard
+            label="עלות משלוח"
+            icon={Truck}
+            tone="info"
+            value={<span dir="ltr">{formatILS(totals.shipping)}</span>}
+            hint={
+              totals.missingShipping > 0 ? (
+                <span className="text-warning-foreground">
+                  {totals.missingShipping} שורות בלי עלות משלוח
+                </span>
+              ) : undefined
+            }
+          />
+          <StatCard
+            label="שורות"
+            icon={ListOrdered}
+            tone="muted"
+            value={computed.length}
+            hint={formatMonth(selected)}
+          />
+        </StatGrid>
+      </PageHeader>
+
+      {/* ---- toolbar: search narrows the ledger, switches change what's in it ---- */}
+      <div className="flex flex-col gap-3 rounded-xl border bg-card p-2 shadow-xs/5 md:flex-row md:items-center">
+        <InputGroup className="md:max-w-md md:flex-1">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
+            placeholder={`חיפוש לקוח / מס' הזמנה / P/N / מק"ט / ספק / שטר מטען / הערות...`}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            aria-label="חיפוש בסיכום החודשי"
+          />
+          {searching && (
+            <InputGroupAddon align="inline-end">
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                onClick={() => setSearch("")}
+                aria-label="נקה חיפוש"
+              >
+                <X />
+              </Button>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <div className="flex flex-wrap items-center gap-x-5 gap-y-2 px-2 md:ms-auto">
+          <Label className="cursor-pointer gap-2 text-sm font-normal text-muted-foreground">
+            <Switch checked={includeOpen} onCheckedChange={(v) => setIncludeOpen(v)} />
+            כולל פתוחות
+          </Label>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <Label
+                  className={cn(
+                    "cursor-pointer gap-2 text-sm font-normal",
+                    gapsInMonth > 0 ? "text-warning-foreground" : "text-muted-foreground",
+                  )}
+                />
+              }
             >
-              רק פערים מול הזמנת רכש ({gapsInMonth})
-            </label>
-          </div>
-          <Select value={selected} onValueChange={(v) => router.push(`/monthly?month=${v}`)}>
-            <SelectTrigger className="w-40">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              {months.map((m) => (
-                <SelectItem key={m} value={m}>
-                  {formatMonth(m)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-          <Button variant="outline" className="gap-1" onClick={exportCsv} disabled={computed.length === 0}>
-            <Download className="size-4" />
-            ייצוא CSV
-          </Button>
+              <Switch checked={gapsOnly} onCheckedChange={(v) => setGapsOnly(v)} />
+              רק פערים מול הזמנת רכש
+              <Badge variant={gapsInMonth > 0 ? "warning" : "secondary"} className="tabular-nums">
+                {gapsInMonth}
+              </Badge>
+            </TooltipTrigger>
+            <TooltipPopup>
+              שורות שבהן הכמות או המחיר שהוזנו שונים ממה שמופיע בהזמנת הרכש לספק
+            </TooltipPopup>
+          </Tooltip>
         </div>
-      </div>
-
-      <div className="relative">
-        <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-        <Input
-          placeholder={`חיפוש לקוח / מס' הזמנה / P/N / מק"ט / ספק / שטר מטען / הערות...`}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="ps-9 pe-9"
-        />
-        {searching && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon"
-            className="absolute end-1 top-1/2 -translate-y-1/2 size-7 text-muted-foreground"
-            onClick={() => setSearch("")}
-            title="נקה חיפוש"
-          >
-            <X className="size-4" />
-          </Button>
-        )}
-      </div>
-
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2 md:gap-4">
-        <TotalCard
-          label='סה"כ מכירות'
-          value={formatILS(totals.sale)}
-          sub={openShown > 0 ? `כולל ${openShown} שורות שעדיין פתוחות` : undefined}
-        />
-        <TotalCard
-          label='סה"כ רווח'
-          value={formatILS(totals.profit)}
-          sub={totals.pendingCount > 0 ? `${totals.pendingCount} שורות ממתינות למחיר קנייה` : undefined}
-          highlight={totals.profit >= 0 ? "positive" : "negative"}
-        />
-        <TotalCard
-          label="עלות משלוח"
-          value={formatILS(totals.shipping)}
-          sub={
-            totals.missingShipping > 0
-              ? `${totals.missingShipping} שורות בלי עלות משלוח`
-              : undefined
-          }
-        />
-        <TotalCard label="שורות" value={String(computed.length)} />
       </div>
 
       {computed.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            {gapsOnly
-              ? `אין פערים מול הזמנות הרכש בחודש ${formatMonth(selected)}.`
-              : searching
-              ? `לא נמצאו שורות התואמות לחיפוש בחודש ${formatMonth(selected)}.`
-              : includeOpen
-                ? `אין שורות בחודש ${formatMonth(selected)}.`
-                : `אין שורות סגורות בחודש ${formatMonth(selected)}${
-                    openInMonth > 0 ? ` (${openInMonth} שורות פתוחות מוסתרות)` : ""
-                  }.`}
-          </CardContent>
-        </Card>
+        <Empty className="rounded-2xl border border-dashed py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              <FileSearch />
+            </EmptyMedia>
+            <EmptyTitle>אין מה להציג</EmptyTitle>
+            <EmptyDescription>
+              {gapsOnly
+                ? `אין פערים מול הזמנות הרכש בחודש ${formatMonth(selected)}.`
+                : searching
+                ? `לא נמצאו שורות התואמות לחיפוש בחודש ${formatMonth(selected)}.`
+                : includeOpen
+                  ? `אין שורות בחודש ${formatMonth(selected)}.`
+                  : `אין שורות סגורות בחודש ${formatMonth(selected)}${
+                      openInMonth > 0 ? ` (${openInMonth} שורות פתוחות מוסתרות)` : ""
+                    }.`}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <MonthlySummaryTable rows={computed} onEdit={setEditing} />
       )}
@@ -289,36 +394,5 @@ export function MonthlyView({
         referenceRates={referenceRates}
       />
     </div>
-  );
-}
-
-function TotalCard({
-  label,
-  value,
-  sub,
-  highlight,
-}: {
-  label: string;
-  value: string;
-  sub?: string;
-  highlight?: "positive" | "negative";
-}) {
-  return (
-    <Card className="py-3">
-      <CardContent className="px-4">
-        <p
-          dir="ltr"
-          className={cn(
-            "text-xl font-bold text-end",
-            highlight === "positive" && "text-green-700",
-            highlight === "negative" && "text-red-600",
-          )}
-        >
-          {value}
-        </p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-        {sub && <p className="text-xs text-amber-600 mt-0.5">{sub}</p>}
-      </CardContent>
-    </Card>
   );
 }

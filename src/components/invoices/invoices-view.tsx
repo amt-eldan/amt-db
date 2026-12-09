@@ -2,23 +2,36 @@
 
 import { useMemo, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Bot, ExternalLink, Plus, Search, Trash2 } from "lucide-react";
+import {
+  Bot,
+  Coins,
+  ExternalLink,
+  FileText,
+  MoreHorizontal,
+  Pencil,
+  Plus,
+  ReceiptText,
+  Search,
+  SearchX,
+  Trash2,
+} from "lucide-react";
 import { toast } from "sonner";
 import { deleteSupplierInvoice } from "@/app/actions/invoices";
-import { EditButton } from "@/components/lines/edit-button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { ConfirmDialog } from "@/components/intake/confirm-dialog";
+import { PageHeader } from "@/components/shell/page-header";
+import { StatCard } from "@/components/shell/stat-card";
+import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
+import { Card, CardPanel } from "@/components/ui/card";
+import {
+  Empty,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Menu, MenuItem, MenuPopup, MenuSeparator, MenuTrigger } from "@/components/ui/menu";
 import {
   Table,
   TableBody,
@@ -29,7 +42,6 @@ import {
 } from "@/components/ui/table";
 import type { SupplierInvoiceRow } from "@/db/queries";
 import { formatDate, formatILS, formatNumber } from "@/lib/format";
-import { cn } from "@/lib/utils";
 import { InvoiceFormSheet, type OrderOption } from "./invoice-form-sheet";
 import { UploadInvoiceButton } from "./upload-invoice-button";
 
@@ -98,135 +110,148 @@ export function InvoicesView({
     });
   }
 
-  return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">חשבוניות ספק</h1>
-          <p className="text-xs text-muted-foreground">
-            החשבוניות שהתקבלו מהספקים — המסמכים שמהם מגיע מחיר הקנייה
-          </p>
-        </div>
-        <Button className="gap-1" onClick={openNew}>
-          <Plus className="size-4" />
-          חשבונית חדשה
-        </Button>
-      </div>
+  const foreignNote =
+    totals.foreign === 0
+      ? undefined
+      : totals.foreign === 1
+        ? "חשבונית אחת במטבע זר לא נכללה"
+        : `${totals.foreign} חשבוניות במטבע זר לא נכללו`;
 
-      <div className="grid grid-cols-2 gap-2 md:gap-4">
-        <StatCard label="חשבוניות" value={String(filtered.length)} />
-        <StatCard
-          label='סה"כ בשקלים'
-          value={formatILS(totals.ils)}
-          sub={
-            totals.foreign === 0
-              ? undefined
-              : totals.foreign === 1
-                ? "חשבונית אחת במטבע זר לא נכללה"
-                : `${totals.foreign} חשבוניות במטבע זר לא נכללו`
-          }
-        />
-      </div>
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        icon={ReceiptText}
+        title="חשבוניות ספק"
+        description="החשבוניות שהתקבלו מהספקים — המסמכים שמהם מגיע מחיר הקנייה"
+        actions={
+          <Button onClick={openNew}>
+            <Plus />
+            חשבונית חדשה
+          </Button>
+        }
+      >
+        <div className="grid grid-cols-2 gap-3">
+          <StatCard
+            label="חשבוניות"
+            value={filtered.length}
+            hint={search.trim() ? `מתוך ${invoices.length}` : undefined}
+            icon={FileText}
+          />
+          <StatCard
+            label='סה"כ בשקלים'
+            value={<span dir="ltr">{formatILS(totals.ils)}</span>}
+            hint={foreignNote && <span className="text-warning-foreground">{foreignNote}</span>}
+            icon={Coins}
+            tone="success"
+          />
+        </div>
+      </PageHeader>
 
       <UploadInvoiceButton />
 
-      <div className="relative">
-        <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-        <Input
+      <InputGroup className="max-w-xl">
+        <InputGroupAddon>
+          <Search />
+        </InputGroupAddon>
+        <InputGroupInput
           placeholder="חיפוש ספק / מספר חשבונית / הזמנת רכש / הזמנה..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="ps-9"
+          aria-label="חיפוש חשבוניות"
         />
-      </div>
+      </InputGroup>
 
       {filtered.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            {invoices.length === 0
-              ? "אין עדיין חשבוניות ספק. אפשר להעלות PDF או להזין חשבונית ידנית."
-              : "לא נמצאו חשבוניות מתאימות לחיפוש."}
-          </CardContent>
-        </Card>
+        <Empty className="rounded-2xl border border-dashed py-14">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">{invoices.length === 0 ? <ReceiptText /> : <SearchX />}</EmptyMedia>
+            <EmptyTitle>{invoices.length === 0 ? "אין עדיין חשבוניות" : "אין תוצאות"}</EmptyTitle>
+            <EmptyDescription>
+              {invoices.length === 0
+                ? "אין עדיין חשבוניות ספק. אפשר להעלות PDF או להזין חשבונית ידנית."
+                : "לא נמצאו חשבוניות מתאימות לחיפוש."}
+            </EmptyDescription>
+          </EmptyHeader>
+        </Empty>
       ) : (
         <>
-          {/* Desktop table */}
-          <div className="hidden md:block rounded-lg border overflow-x-auto">
-            {/* Capped height so the header can stick while the rows scroll under it. */}
-            <Table containerClassName="max-h-[70vh] overflow-auto">
-              <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--border)]">
-                <TableRow>
-                  <TableHead>ספק</TableHead>
-                  <TableHead>מס&apos; חשבונית</TableHead>
-                  <TableHead>תאריך</TableHead>
-                  <TableHead>סכום</TableHead>
-                  <TableHead>הזמנת רכש</TableHead>
-                  <TableHead>הזמנה</TableHead>
-                  <TableHead>מקור</TableHead>
-                  <TableHead>מסמך</TableHead>
-                  <TableHead className="w-32">פעולות</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {filtered.map((inv) => (
-                  <TableRow key={inv.id}>
-                    <TableCell>{inv.supplier}</TableCell>
-                    <TableCell dir="ltr" className="text-end">{inv.invoiceNumber}</TableCell>
-                    <TableCell dir="ltr" className="text-end whitespace-nowrap">
-                      {formatDate(inv.invoiceDate)}
-                    </TableCell>
-                    <TableCell dir="ltr" className="text-end whitespace-nowrap">
-                      <Amount invoice={inv} />
-                    </TableCell>
-                    <TableCell dir="ltr" className="text-end">{inv.poNumber ?? "—"}</TableCell>
-                    <TableCell dir="ltr" className="text-end">
-                      {inv.orderNumber ?? "—"}
-                      {inv.customerName && (
-                        <span className="block text-xs text-muted-foreground" dir="rtl">
-                          {inv.customerName}
-                        </span>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <Source invoice={inv} />
-                    </TableCell>
-                    <TableCell>
-                      <FileLink invoice={inv} />
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-1">
-                        <EditButton onClick={() => openEdit(inv)} />
-                        <Button
-                          size="sm"
-                          variant="ghost"
-                          className="h-7 gap-1 text-destructive"
-                          onClick={() => setDeleting(inv)}
-                        >
-                          <Trash2 className="size-3.5" />
-                          מחק
-                        </Button>
-                      </div>
-                    </TableCell>
+          {/* Desktop table — capped height so the header can stick while the
+              rows scroll under it. */}
+          <div className="hidden overflow-hidden rounded-2xl border bg-card shadow-xs/5 md:block">
+            <div className="scrollbar-thin max-h-[70vh] overflow-auto">
+              <Table>
+                <TableHeader className="sticky top-0 z-10 bg-muted/80 backdrop-blur-sm shadow-[0_1px_0_var(--border)] [&_tr]:border-0">
+                  <TableRow className="hover:bg-transparent">
+                    <TableHead>ספק</TableHead>
+                    <TableHead>מס&apos; חשבונית</TableHead>
+                    <TableHead>תאריך</TableHead>
+                    <TableHead className="text-end">סכום</TableHead>
+                    <TableHead>הזמנת רכש</TableHead>
+                    <TableHead>הזמנה</TableHead>
+                    <TableHead>מקור</TableHead>
+                    <TableHead>מסמך</TableHead>
+                    <TableHead className="w-12">
+                      <span className="sr-only">פעולות</span>
+                    </TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {filtered.map((inv) => (
+                    <TableRow key={inv.id} className="group/row">
+                      <TableCell className="font-medium">{inv.supplier}</TableCell>
+                      <TableCell dir="ltr" className="text-end font-mono text-xs">{inv.invoiceNumber}</TableCell>
+                      <TableCell dir="ltr" className="text-end whitespace-nowrap tabular-nums text-muted-foreground">
+                        {formatDate(inv.invoiceDate)}
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-start whitespace-nowrap font-medium tabular-nums">
+                        <Amount invoice={inv} />
+                      </TableCell>
+                      <TableCell dir="ltr" className="text-end font-mono text-xs">{inv.poNumber ?? "—"}</TableCell>
+                      <TableCell dir="ltr" className="text-end">
+                        <span className="font-mono text-xs">{inv.orderNumber ?? "—"}</span>
+                        {inv.customerName && (
+                          <span className="block pt-1 text-xs text-muted-foreground" dir="rtl">
+                            {inv.customerName}
+                          </span>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <Source invoice={inv} />
+                      </TableCell>
+                      <TableCell>
+                        <FileLink invoice={inv} />
+                      </TableCell>
+                      <TableCell>
+                        <RowActions onEdit={() => openEdit(inv)} onDelete={() => setDeleting(inv)} />
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </div>
           </div>
 
           {/* Mobile cards */}
-          <div className="md:hidden flex flex-col gap-2">
+          <div className="flex flex-col gap-2 md:hidden">
             {filtered.map((inv) => (
-              <Card key={inv.id} className="py-3">
-                <CardContent className="px-3 flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-medium truncate">{inv.supplier}</span>
-                    <span className="text-sm whitespace-nowrap" dir="ltr">
-                      <Amount invoice={inv} />
-                    </span>
+              <Card key={inv.id}>
+                <CardPanel className="flex flex-col gap-2 p-4">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="truncate font-medium">{inv.supplier}</p>
+                      <p className="font-mono text-xs text-muted-foreground" dir="ltr">
+                        {inv.invoiceNumber}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <span className="whitespace-nowrap font-semibold tabular-nums" dir="ltr">
+                        <Amount invoice={inv} />
+                      </span>
+                      <RowActions onEdit={() => openEdit(inv)} onDelete={() => setDeleting(inv)} />
+                    </div>
                   </div>
                   <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                    <span dir="ltr" className="text-start">{inv.invoiceNumber}</span>
-                    <span dir="ltr" className="text-start">{formatDate(inv.invoiceDate)}</span>
+                    <span dir="ltr" className="text-start tabular-nums">{formatDate(inv.invoiceDate)}</span>
                     {inv.poNumber && (
                       <span>רכש: <bdi dir="ltr">{inv.poNumber}</bdi></span>
                     )}
@@ -234,25 +259,11 @@ export function InvoicesView({
                       <span>הזמנה: <bdi dir="ltr">{inv.orderNumber}</bdi></span>
                     )}
                   </div>
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1">
-                      <EditButton onClick={() => openEdit(inv)} />
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-7 gap-1 text-destructive"
-                        onClick={() => setDeleting(inv)}
-                      >
-                        <Trash2 className="size-3.5" />
-                        מחק
-                      </Button>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <FileLink invoice={inv} />
-                      <Source invoice={inv} />
-                    </div>
+                  <div className="flex items-center justify-between gap-2 border-t pt-2">
+                    <Source invoice={inv} />
+                    <FileLink invoice={inv} />
                   </div>
-                </CardContent>
+                </CardPanel>
               </Card>
             ))}
           </div>
@@ -266,30 +277,47 @@ export function InvoicesView({
         onClose={() => setFormOpen(false)}
       />
 
-      <AlertDialog open={!!deleting} onOpenChange={(open) => !open && setDeleting(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>מחיקת חשבונית</AlertDialogTitle>
-            <AlertDialogDescription>
-              למחוק לצמיתות את חשבונית{" "}
-              <bdi dir="ltr" className="font-medium">
-                {deleting?.invoiceNumber}
-              </bdi>{" "}
-              מהספק {deleting?.supplier}? הקובץ המצורף יימחק גם הוא. פעולה זו אינה הפיכה.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={confirmDelete}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
-              מחק
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!deleting}
+        onOpenChange={(open) => !open && setDeleting(null)}
+        title="מחיקת חשבונית"
+        description={
+          <>
+            למחוק לצמיתות את חשבונית{" "}
+            <bdi dir="ltr" className="font-medium">
+              {deleting?.invoiceNumber}
+            </bdi>{" "}
+            מהספק {deleting?.supplier}? הקובץ המצורף יימחק גם הוא. פעולה זו אינה הפיכה.
+          </>
+        }
+        confirmLabel="מחק"
+        destructive
+        onConfirm={confirmDelete}
+      />
     </div>
+  );
+}
+
+function RowActions({ onEdit, onDelete }: { onEdit: () => void; onDelete: () => void }) {
+  return (
+    <Menu>
+      <MenuTrigger
+        render={<Button variant="ghost" size="icon-sm" aria-label="פעולות" className="text-muted-foreground" />}
+      >
+        <MoreHorizontal />
+      </MenuTrigger>
+      <MenuPopup align="end">
+        <MenuItem onClick={onEdit}>
+          <Pencil />
+          עריכה
+        </MenuItem>
+        <MenuSeparator />
+        <MenuItem variant="destructive" onClick={onDelete}>
+          <Trash2 />
+          מחיקה
+        </MenuItem>
+      </MenuPopup>
+    </Menu>
   );
 }
 
@@ -307,13 +335,13 @@ function Amount({ invoice }: { invoice: SupplierInvoiceRow }) {
 function Source({ invoice }: { invoice: SupplierInvoiceRow }) {
   if (invoice.source === "extracted") {
     return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap">
-        <Bot className="size-3.5 shrink-0" />
+      <Badge variant="info">
+        <Bot />
         חולץ מ-PDF
-      </span>
+      </Badge>
     );
   }
-  return <span className="text-xs text-muted-foreground">ידני</span>;
+  return <Badge variant="outline">ידני</Badge>;
 }
 
 function FileLink({ invoice }: { invoice: SupplierInvoiceRow }) {
@@ -323,26 +351,12 @@ function FileLink({ invoice }: { invoice: SupplierInvoiceRow }) {
       href={`/api/invoices/${invoice.id}/file`}
       target="_blank"
       rel="noopener noreferrer"
-      className="inline-flex items-center gap-1 text-xs underline underline-offset-4 hover:text-foreground"
+      className="inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-xs text-primary hover:bg-primary/8 hover:underline underline-offset-4"
     >
       <ExternalLink className="size-3.5 shrink-0" />
       <bdi dir="ltr" className="max-w-32 truncate">
         {invoice.fileName ?? "PDF"}
       </bdi>
     </a>
-  );
-}
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <Card className="py-3">
-      <CardContent className="px-4">
-        <p dir="ltr" className={cn("text-xl font-bold text-end")}>
-          {value}
-        </p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-        {sub && <p className="text-xs text-amber-600 mt-0.5">{sub}</p>}
-      </CardContent>
-    </Card>
   );
 }

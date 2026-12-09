@@ -1,11 +1,12 @@
 "use client";
 
-import { Bot } from "lucide-react";
+import { Bot, Check, Copy, PenLine } from "lucide-react";
+import { useState } from "react";
 import { EditButton } from "@/components/lines/edit-button";
 import { LateDeliveryBadge } from "@/components/lines/late-delivery-badge";
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
-import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
+import { Button } from "@/components/ui/button";
+import { Popover, PopoverPopup, PopoverTrigger } from "@/components/ui/popover";
 import {
   Table,
   TableBody,
@@ -14,6 +15,7 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { LineRow } from "@/db/queries";
 import { hasBol } from "@/lib/bol";
 import { cn } from "@/lib/utils";
@@ -34,12 +36,13 @@ export function BolTable({
   return (
     <>
       {/* Desktop table */}
-      <div className="hidden md:block rounded-lg border overflow-x-auto">
-        {/* Capped height so the header can stick while the rows scroll under it. */}
-        <Table containerClassName="max-h-[70vh] overflow-auto">
-          <TableHeader className="sticky top-0 z-10 bg-background shadow-[0_1px_0_var(--border)]">
-            <TableRow>
-              <TableHead>לקוח</TableHead>
+      <div className="hidden overflow-hidden rounded-2xl border bg-card shadow-xs/5 md:block">
+        {/* Capped height so the header can stick while the rows scroll under it:
+            the table's own container is the scroll box. */}
+        <Table render={<div className="max-h-[70vh] overflow-auto scrollbar-thin" />}>
+          <TableHeader className="sticky top-0 z-10 bg-card/95 backdrop-blur-sm shadow-[0_1px_0_var(--border)] [&_tr]:border-b-0">
+            <TableRow className="hover:bg-transparent">
+              <TableHead className="ps-4">לקוח</TableHead>
               <TableHead>מס&apos; הזמנה</TableHead>
               <TableHead>תאריך</TableHead>
               <TableHead>P/N</TableHead>
@@ -50,47 +53,43 @@ export function BolTable({
               <TableHead>עדכון אספקה</TableHead>
               <TableHead>צפי הגעה</TableHead>
               <TableHead>מקור</TableHead>
-              <TableHead className="w-20">פעולות</TableHead>
+              <TableHead className="w-20 pe-4">
+                <span className="sr-only">פעולות</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <TableRow key={row.lineId}>
-                <TableCell>{row.customerName}</TableCell>
-                <TableCell dir="ltr" className="text-end">{row.orderNumber}</TableCell>
-                <TableCell dir="ltr" className="text-end whitespace-nowrap">
+              <TableRow key={row.lineId} className={cn(!row.isOpen && "text-muted-foreground")}>
+                <TableCell className="ps-4 font-medium">{row.customerName}</TableCell>
+                <TableCell dir="ltr" className="text-end tabular-nums">{row.orderNumber}</TableCell>
+                <TableCell dir="ltr" className="text-end tabular-nums text-muted-foreground">
                   {formatDate(row.orderDate)}
                 </TableCell>
                 <TableCell dir="ltr" className="text-end">{row.pn ?? "—"}</TableCell>
-                <TableCell>{row.supplier ?? "—"}</TableCell>
+                <TableCell>{row.supplier ?? <span className="text-muted-foreground">—</span>}</TableCell>
                 <TableCell>
-                  {hasBol(row) ? (
-                    <Badge variant="secondary" dir="ltr" className="max-w-40 truncate">
-                      {row.bol}
-                    </Badge>
-                  ) : (
-                    <Badge variant="outline" className="text-amber-600">חסר</Badge>
-                  )}
+                  <BolChip row={row} />
                 </TableCell>
-                <TableCell>{row.carrier ?? "—"}</TableCell>
-                <TableCell>
+                <TableCell>{row.carrier ?? <span className="text-muted-foreground">—</span>}</TableCell>
+                <TableCell className="align-top">
                   <ShipmentStatusBadge row={row} />
                 </TableCell>
                 <TableCell className="align-top">
                   {/* The width lives on a div, not the cell: CSS ignores max-width
                       on a table cell in auto layout, so the text would push the
                       whole table sideways instead of wrapping. */}
-                  <div className="w-56">
+                  <div className="w-56 whitespace-normal leading-snug">
                     <DeliveryUpdate text={row.deliveryUpdate} />
                   </div>
                 </TableCell>
-                <TableCell dir="ltr" className="text-end whitespace-nowrap">
+                <TableCell dir="ltr" className="text-end tabular-nums">
                   {formatDate(row.shipmentEta)}
                 </TableCell>
                 <TableCell>
                   <BolSource row={row} />
                 </TableCell>
-                <TableCell>
+                <TableCell className="pe-4">
                   <EditButton onClick={() => onEdit(row)} />
                 </TableCell>
               </TableRow>
@@ -100,62 +99,96 @@ export function BolTable({
       </div>
 
       {/* Mobile cards */}
-      <div className="md:hidden flex flex-col gap-2">
+      <div className="flex flex-col gap-2.5 md:hidden">
         {rows.map((row) => (
-          <Card key={row.lineId} className="py-3">
-            <CardContent className="px-3 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <span className="font-medium truncate" dir="ltr">{row.pn ?? row.orderNumber}</span>
-                {hasBol(row) ? (
-                  <Badge variant="secondary" dir="ltr" className="max-w-40 truncate">
-                    {row.bol}
-                  </Badge>
-                ) : (
-                  <Badge variant="outline" className="text-amber-600">חסר</Badge>
-                )}
+          <article key={row.lineId} className="flex flex-col gap-2.5 rounded-xl border bg-card p-3.5 shadow-xs/5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="truncate font-medium" dir="ltr">{row.pn ?? row.orderNumber}</p>
+                <p className="truncate text-xs text-muted-foreground">{row.customerName}</p>
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
-                <span>{row.customerName}</span>
-                <span dir="ltr" className="text-start">{row.orderNumber}</span>
-                <span>ספק: {row.supplier ?? "—"}</span>
-                <span>הובלה: {row.carrier ?? "—"}</span>
-                <span>
-                  צפי: <bdi dir="ltr">{formatDate(row.shipmentEta)}</bdi>
+              <BolChip row={row} />
+            </div>
+            <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <span dir="ltr" className="text-start">#{row.orderNumber}</span>
+              <span>ספק: {row.supplier ?? "—"}</span>
+              <span>הובלה: {row.carrier ?? "—"}</span>
+              <span>
+                צפי: <bdi dir="ltr">{formatDate(row.shipmentEta)}</bdi>
+              </span>
+              {row.shipmentStatusAt && (
+                <span className="col-span-2">
+                  עדכון: <bdi dir="ltr">{formatTimestamp(row.shipmentStatusAt)}</bdi>
                 </span>
-                {row.shipmentStatusAt && (
-                  <span className="col-span-2">
-                    עדכון: <bdi dir="ltr">{formatTimestamp(row.shipmentStatusAt)}</bdi>
+              )}
+              {row.shipmentStatusText && (
+                <span className="col-span-2 flex min-w-0 gap-1">
+                  <span className="shrink-0">המוביל:</span>
+                  <span className="min-w-0 flex-1" dir="ltr">
+                    <ClampedText text={row.shipmentStatusText} lines="line-clamp-2" />
                   </span>
-                )}
-                {row.shipmentStatusText && (
-                  <span className="col-span-2 flex gap-1 min-w-0">
-                    <span className="shrink-0">המוביל:</span>
-                    <span className="min-w-0 flex-1" dir="ltr">
-                      <ClampedText text={row.shipmentStatusText} lines="line-clamp-2" />
-                    </span>
+                </span>
+              )}
+              {row.deliveryUpdate && (
+                <span className="col-span-2 flex min-w-0 gap-1">
+                  <span className="shrink-0">אספקה:</span>
+                  <span className="min-w-0 flex-1">
+                    <DeliveryUpdate text={row.deliveryUpdate} />
                   </span>
-                )}
-                {row.deliveryUpdate && (
-                  <span className="col-span-2 flex gap-1 min-w-0">
-                    <span className="shrink-0">אספקה:</span>
-                    <span className="min-w-0 flex-1">
-                      <DeliveryUpdate text={row.deliveryUpdate} />
-                    </span>
-                  </span>
-                )}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center justify-between gap-2 border-t pt-2.5">
+              <EditButton onClick={() => onEdit(row)} />
+              <div className="flex items-center gap-2">
+                <ShipmentStatusBadge row={row} compact />
+                <BolSource row={row} />
               </div>
-              <div className="flex items-center justify-between gap-2">
-                <EditButton onClick={() => onEdit(row)} />
-                <div className="flex items-center gap-2">
-                  <ShipmentStatusBadge row={row} />
-                  <BolSource row={row} />
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+            </div>
+          </article>
         ))}
       </div>
     </>
+  );
+}
+
+/**
+ * The tracking number as a mono chip with a copy button beside it — the number
+ * is usually wanted on a carrier's site, not read off the screen.
+ */
+function BolChip({ row }: { row: LineRow }) {
+  const [copied, setCopied] = useState(false);
+  if (!hasBol(row)) {
+    return <Badge variant="warning">חסר</Badge>;
+  }
+  const bol = row.bol!.trim();
+  return (
+    <span className="group/bol inline-flex items-center gap-0.5">
+      <Badge variant="outline" dir="ltr" className="max-w-40 truncate font-mono">
+        {bol}
+      </Badge>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              variant="ghost"
+              size="icon-xs"
+              aria-label="העתקת שטר המטען"
+              className="opacity-60 transition-opacity group-hover/bol:opacity-100 focus-visible:opacity-100"
+              onClick={() => {
+                void navigator.clipboard?.writeText(bol).then(() => {
+                  setCopied(true);
+                  setTimeout(() => setCopied(false), 1500);
+                });
+              }}
+            />
+          }
+        >
+          {copied ? <Check className="text-success" /> : <Copy />}
+        </TooltipTrigger>
+        <TooltipPopup>{copied ? "הועתק" : "העתקה"}</TooltipPopup>
+      </Tooltip>
+    </span>
   );
 }
 
@@ -169,7 +202,7 @@ export function BolTable({
  * is the one status that means the goods arrived, and two screens disagreeing
  * about what green means is worse than either choice.
  */
-function ShipmentStatusBadge({ row }: { row: LineRow }) {
+function ShipmentStatusBadge({ row, compact }: { row: LineRow; compact?: boolean }) {
   if (!hasBol(row)) return <span className="text-muted-foreground">—</span>;
 
   const status = row.shipmentStatus;
@@ -178,21 +211,24 @@ function ShipmentStatusBadge({ row }: { row: LineRow }) {
     ? SHIPMENT_STATUS_LABELS[status as ShipmentStatus]
     : SHIPMENT_STATUS_UNKNOWN_LABEL;
 
+  const variant =
+    status === "exception" ? "error" : status === "delivered" ? "success" : known ? "info" : "outline";
+
   return (
-    <div className="flex flex-col gap-1 w-44">
+    <div className={cn("flex flex-col gap-1", !compact && "w-44")}>
       <span className="flex flex-wrap items-center gap-1">
-        <Badge
-          variant={status === "exception" ? "destructive" : known ? "secondary" : "outline"}
-          className={cn(
-            "whitespace-nowrap",
-            !known && "text-muted-foreground",
-            status === "delivered" && "bg-green-500/15 text-green-700 dark:text-green-500",
-          )}
-        >
+        <Badge variant={variant} className={cn("whitespace-nowrap", !known && "text-muted-foreground")}>
+          <span
+            aria-hidden
+            className={cn(
+              "size-1.5 rounded-full bg-current",
+              status !== "delivered" && status !== "exception" && known && "animate-pulse",
+            )}
+          />
           {label}
         </Badge>
         {row.deliveredAt && (
-          <span className="text-xs text-muted-foreground" dir="ltr">
+          <span className="text-xs text-muted-foreground tabular-nums" dir="ltr">
             {formatDate(row.deliveredAt)}
           </span>
         )}
@@ -201,8 +237,8 @@ function ShipmentStatusBadge({ row }: { row: LineRow }) {
       {/* What the carrier itself said, under what we made of it. The badge is a
           three-value enum, and "באוויר" does not distinguish a parcel that left
           the warehouse this morning from one held at customs for a week. */}
-      {row.shipmentStatusText && (
-        <span className="text-xs text-muted-foreground" dir="ltr">
+      {!compact && row.shipmentStatusText && (
+        <span className="whitespace-normal text-xs leading-snug text-muted-foreground" dir="ltr">
           <ClampedText text={row.shipmentStatusText} lines="line-clamp-2" />
         </span>
       )}
@@ -230,15 +266,15 @@ function ClampedText({ text, lines = "line-clamp-3" }: { text: string; lines?: s
     <Popover>
       <PopoverTrigger
         className={cn(
-          "block w-full text-start break-words cursor-pointer hover:underline",
+          "block w-full cursor-pointer text-start break-words decoration-dotted underline-offset-2 hover:underline",
           lines,
         )}
       >
         {text}
       </PopoverTrigger>
-      <PopoverContent className="w-80 max-h-80 overflow-y-auto text-sm whitespace-pre-wrap break-words">
+      <PopoverPopup className="w-80 max-h-80 overflow-y-auto text-sm whitespace-pre-wrap break-words">
         {text}
-      </PopoverContent>
+      </PopoverPopup>
     </Popover>
   );
 }
@@ -252,12 +288,17 @@ function BolSource({ row }: { row: LineRow }) {
   if (!hasBol(row)) return <span className="text-muted-foreground">—</span>;
   if (row.bolSource === "auto") {
     return (
-      <span className="flex items-center gap-1 text-xs text-muted-foreground whitespace-nowrap">
-        <Bot className="size-3.5 shrink-0" />
+      <Badge variant="info" className="whitespace-nowrap">
+        <Bot />
         אוטומטי
-        {row.bolConfidence && ` (${row.bolConfidence})`}
-      </span>
+        {row.bolConfidence && <bdi dir="ltr" className="tabular-nums opacity-80">({row.bolConfidence})</bdi>}
+      </Badge>
     );
   }
-  return <span className="text-xs text-muted-foreground">ידני</span>;
+  return (
+    <Badge variant="secondary" className="whitespace-nowrap">
+      <PenLine />
+      ידני
+    </Badge>
+  );
 }

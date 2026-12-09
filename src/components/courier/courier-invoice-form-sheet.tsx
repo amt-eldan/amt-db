@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { createStagedCourierInvoice, updateCourierInvoice } from "@/app/actions/courier";
+import { FilePlus2, PencilLine } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -20,6 +21,7 @@ import {
   SheetDescription,
   SheetFooter,
   SheetHeader,
+  SheetPanel,
   SheetTitle,
 } from "@/components/ui/sheet";
 import { Textarea } from "@/components/ui/textarea";
@@ -43,7 +45,8 @@ export function CourierInvoiceFormSheet({
 }) {
   return (
     <Sheet open={open} onOpenChange={(next) => !next && onClose()}>
-      <SheetContent side="left" className="w-full sm:max-w-md overflow-y-auto">
+      {/* "right" is the logical end: in RTL that is the physical left, away from the sidebar, as before. */}
+      <SheetContent side="right" variant="inset" className="sm:max-w-md">
         {open && <CourierInvoiceForm key={invoice?.id ?? "new"} invoice={invoice} onClose={onClose} />}
       </SheetContent>
     </Sheet>
@@ -90,6 +93,9 @@ function CourierInvoiceForm({
   return (
     <>
       <SheetHeader>
+        <span className="mb-1 flex size-10 items-center justify-center rounded-xl bg-primary/8 text-primary">
+          {invoice ? <PencilLine className="size-5" /> : <FilePlus2 className="size-5" />}
+        </span>
         <SheetTitle>{invoice ? "עריכת חשבונית בלדר" : "חשבונית בלדר חדשה"}</SheetTitle>
         <SheetDescription>
           {invoice
@@ -98,7 +104,7 @@ function CourierInvoiceForm({
         </SheetDescription>
       </SheetHeader>
 
-      <div className="grid grid-cols-2 gap-3 px-4 pb-4">
+      <SheetPanel className="grid grid-cols-2 content-start gap-4">
         <Field label="בלדר" full>
           <Input value={form.courier} onChange={(e) => set("courier", e.target.value)} />
         </Field>
@@ -120,13 +126,14 @@ function CourierInvoiceForm({
         <Field label="סכום">
           <Input
             dir="ltr"
+            className="tabular-nums"
             inputMode="decimal"
             value={form.amount}
             onChange={(e) => set("amount", e.target.value)}
           />
         </Field>
         <Field label="מטבע">
-          <Select value={form.currency} onValueChange={(v) => set("currency", v)}>
+          <Select value={form.currency} onValueChange={(v) => v && set("currency", v)}>
             <SelectTrigger className="w-full">
               <SelectValue />
             </SelectTrigger>
@@ -142,14 +149,14 @@ function CourierInvoiceForm({
         <Field label="הערות" full>
           <Textarea rows={3} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
         </Field>
-      </div>
+      </SheetPanel>
 
-      <SheetFooter className="flex-row gap-2">
-        <Button onClick={save} disabled={pending} className="flex-1">
-          {pending ? "שומר..." : invoice ? "שמור" : "הוסף להמתנה לאישור"}
-        </Button>
-        <Button variant="outline" onClick={onClose} disabled={pending}>
+      <SheetFooter>
+        <Button variant="ghost" onClick={onClose} disabled={pending}>
           ביטול
+        </Button>
+        <Button onClick={save} loading={pending}>
+          {invoice ? "שמור שינויים" : "הוסף להמתנה לאישור"}
         </Button>
       </SheetFooter>
     </>
@@ -167,7 +174,7 @@ function Field({
 }) {
   return (
     <div className={full ? "col-span-2 flex flex-col gap-1.5" : "flex flex-col gap-1.5"}>
-      <Label className="text-xs text-muted-foreground">{label}</Label>
+      <Label className="text-xs font-medium text-muted-foreground">{label}</Label>
       {children}
     </div>
   );
