@@ -2,10 +2,13 @@
 
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Check, FileText, Loader2Icon, X } from "lucide-react";
+import { Check, FileText, FileUp, UploadCloud, X } from "lucide-react";
 import { toast } from "sonner";
+import { Badge, type BadgeProps } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
+import { Spinner } from "@/components/ui/spinner";
+import { cn } from "@/lib/utils";
 
 type FileStatus = "pending" | "extracting" | "success" | "failed";
 
@@ -20,6 +23,13 @@ const STATUS_LABELS: Record<FileStatus, string> = {
   extracting: "מחלץ",
   success: "ממתין לאישור",
   failed: "נכשל",
+};
+
+const STATUS_BADGE: Record<FileStatus, BadgeProps["variant"]> = {
+  pending: "secondary",
+  extracting: "info",
+  success: "success",
+  failed: "error",
 };
 
 /**
@@ -131,24 +141,37 @@ export function UploadCourierInvoiceButton() {
         }}
         onDragLeave={() => setDragging(false)}
         onDrop={onDrop}
-        className={`flex flex-col items-center gap-2 rounded-lg border-2 border-dashed p-6 text-center transition-colors ${
-          dragging ? "border-primary bg-primary/5" : "border-border"
-        } ${uploading ? "opacity-60" : ""}`}
+        className={cn(
+          "group relative flex flex-col items-center gap-3 rounded-2xl border-2 border-dashed bg-card px-6 py-8 text-center transition-[border-color,background-color,opacity] duration-150 sm:flex-row sm:text-start",
+          dragging ? "border-primary bg-primary/5" : "border-border hover:border-primary/40",
+          uploading && "opacity-70",
+        )}
       >
-        <FileText className="size-6 text-muted-foreground" />
-        <p className="text-sm text-muted-foreground">
-          גרור לכאן קובץ PDF של חשבונית בלדר, או בחר קובץ. הבלדר, מספר החשבונית והמשלוחים
-          מחולצים אוטומטית מהמסמך, וכל משלוח מקושר לשורה לפי מספר שטר המטען. החשבונית תמתין
-          לאישור שלך.
-        </p>
+        <span
+          className={cn(
+            "flex size-12 shrink-0 items-center justify-center rounded-xl bg-primary/8 text-primary transition-transform dark:bg-primary/16",
+            dragging && "scale-110",
+          )}
+        >
+          <UploadCloud className="size-6" />
+        </span>
+        <div className="flex min-w-0 flex-1 flex-col gap-1">
+          <p className="font-medium">
+            {dragging ? "שחרר כאן להעלאה" : "גרור לכאן קובץ PDF של חשבונית בלדר"}
+          </p>
+          <p className="text-sm text-pretty text-muted-foreground">
+            הבלדר, מספר החשבונית והמשלוחים מחולצים אוטומטית מהמסמך, וכל משלוח מקושר לשורה לפי
+            מספר שטר המטען. החשבונית תמתין לאישור שלך.
+          </p>
+        </div>
         <Button
           type="button"
           variant="outline"
-          disabled={uploading}
+          loading={uploading}
           onClick={() => inputRef.current?.click()}
         >
-          {uploading ? <Loader2Icon className="animate-spin" /> : null}
-          {uploading ? "מעלה..." : "העלאת חשבונית בלדר"}
+          <FileUp />
+          {uploading ? "מעלה..." : "בחירת קובץ"}
         </Button>
         <input
           ref={inputRef}
@@ -164,35 +187,43 @@ export function UploadCourierInvoiceButton() {
       </div>
 
       {progress.length > 0 && (
-        <div className="flex flex-col gap-2 rounded-lg border p-3">
+        <ul className="flex flex-col divide-y overflow-hidden rounded-xl border bg-card shadow-xs/5">
           {progress.map((p, i) => (
-            <div key={`${p.name}-${i}`} className="flex flex-col gap-1">
-              <div className="flex items-center gap-2 text-sm">
-                {p.status === "extracting" && (
-                  <Loader2Icon className="size-4 animate-spin text-muted-foreground" />
-                )}
-                {p.status === "success" && <Check className="size-4 text-emerald-600" />}
-                {p.status === "failed" && <X className="size-4 text-destructive" />}
-                {p.status === "pending" && <FileText className="size-4 text-muted-foreground" />}
-                <bdi dir="ltr" className="truncate">
+            <li key={`${p.name}-${i}`} className="flex flex-col gap-1.5 px-4 py-3">
+              <div className="flex items-center gap-2.5 text-sm">
+                <span
+                  className={cn(
+                    "flex size-7 shrink-0 items-center justify-center rounded-lg",
+                    p.status === "success" && "bg-success/10 text-success-foreground",
+                    p.status === "failed" && "bg-destructive/8 text-destructive-foreground",
+                    (p.status === "pending" || p.status === "extracting") &&
+                      "bg-muted text-muted-foreground",
+                  )}
+                >
+                  {p.status === "extracting" && <Spinner className="size-3.5" />}
+                  {p.status === "success" && <Check className="size-3.5" />}
+                  {p.status === "failed" && <X className="size-3.5" />}
+                  {p.status === "pending" && <FileText className="size-3.5" />}
+                </span>
+                <bdi dir="ltr" className="min-w-0 flex-1 truncate font-medium">
                   {p.name}
                 </bdi>
-                <span className="text-xs text-muted-foreground">{STATUS_LABELS[p.status]}</span>
+                <Badge variant={STATUS_BADGE[p.status]}>{STATUS_LABELS[p.status]}</Badge>
               </div>
               {p.status === "extracting" && (
-                <>
-                  <Skeleton className="h-4 w-full" />
+                <div className="flex flex-col gap-1 ps-9.5">
+                  <Skeleton className="h-1.5 w-full rounded-full" />
                   <p className="text-xs text-muted-foreground">
                     מחלץ את המשלוחים ומקשר אותם לשורות...
                   </p>
-                </>
+                </div>
               )}
               {p.status === "failed" && p.error && (
-                <p className="text-xs text-destructive">{p.error}</p>
+                <p className="ps-9.5 text-xs text-destructive-foreground">{p.error}</p>
               )}
-            </div>
+            </li>
           ))}
-        </div>
+        </ul>
       )}
     </div>
   );

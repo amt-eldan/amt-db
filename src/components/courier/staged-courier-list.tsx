@@ -2,13 +2,13 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Check, ExternalLink, FileText, TriangleAlert, X } from "lucide-react";
+import { Check, CheckCircle2, ExternalLink, FileText, TriangleAlert, X } from "lucide-react";
 import { toast } from "sonner";
 import { approveCourierInvoice, rejectStagedCourierInvoice } from "@/app/actions/courier";
+import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
 import {
   AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
+  AlertDialogClose,
   AlertDialogContent,
   AlertDialogDescription,
   AlertDialogFooter,
@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardFooter, CardHeader, CardPanel, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import {
@@ -45,20 +45,30 @@ export function StagedCourierList({
 }) {
   if (items.length === 0) {
     return (
-      <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">
+      <div className="flex items-center gap-2 rounded-xl border border-dashed px-4 py-3 text-sm text-muted-foreground">
+        <CheckCircle2 className="size-4 shrink-0 text-success" />
         אין חשבוניות בלדר שממתינות לאישור.
       </div>
     );
   }
   return (
-    <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">
-        ממתינות לאישור <Badge variant="secondary">{items.length}</Badge>
-      </h2>
+    <section className="flex flex-col gap-4" aria-labelledby="staged-courier-heading">
+      <div className="flex items-center gap-2">
+        <span className="relative flex size-2.5">
+          <span className="absolute inline-flex size-full animate-ping rounded-full bg-warning opacity-60 motion-reduce:hidden" />
+          <span className="relative inline-flex size-2.5 rounded-full bg-warning" />
+        </span>
+        <h2 id="staged-courier-heading" className="font-heading text-lg font-semibold">
+          ממתינות לאישור
+        </h2>
+        <Badge variant="warning" size="lg" className="tabular-nums">
+          {items.length}
+        </Badge>
+      </div>
       {items.map((item) => (
         <StagedCourierCard key={item.id} item={item} lines={lines} />
       ))}
-    </div>
+    </section>
   );
 }
 
@@ -109,53 +119,65 @@ function StagedCourierCard({
   }
 
   return (
-    <Card className="border-amber-300/60 bg-amber-50/30 dark:bg-amber-950/10">
-      <CardHeader className="pb-2">
-        <CardTitle className="flex flex-wrap items-center gap-2 text-base">
-          <FileText className="size-4 text-muted-foreground" />
+    <Card className="overflow-hidden ring-1 ring-warning/25">
+      <div aria-hidden className="absolute inset-y-0 start-0 w-1 bg-warning/70" />
+      <CardHeader className="border-b bg-muted/30 py-4">
+        <CardTitle className="flex flex-wrap items-center gap-x-2 gap-y-1 text-base">
+          <span className="flex size-8 items-center justify-center rounded-lg bg-warning/12 text-warning-foreground">
+            <FileText className="size-4" />
+          </span>
           <span>{draft.courier || "בלדר לא מזוהה"}</span>
-          <span className="text-muted-foreground font-normal">·</span>
-          <bdi dir="ltr">{draft.invoiceNumber || "—"}</bdi>
+          <span className="font-normal text-muted-foreground">·</span>
+          <bdi dir="ltr" className="font-mono text-sm">{draft.invoiceNumber || "—"}</bdi>
           {item.hasFile && (
-            <a
-              href={`/api/courier-invoices/staged/${item.id}/file`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-xs font-normal underline underline-offset-4"
+            <Button
+              variant="outline"
+              size="xs"
+              className="ms-auto font-normal"
+              render={
+                <a
+                  href={`/api/courier-invoices/staged/${item.id}/file`}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                />
+              }
             >
-              <ExternalLink className="size-3.5 shrink-0" />
+              <ExternalLink />
               צפה במסמך
-            </a>
+            </Button>
           )}
         </CardTitle>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      <CardPanel className="flex flex-col gap-5 pt-5">
         {draft.warnings.length > 0 && (
-          <ul className="flex flex-col gap-1 rounded-md border border-amber-300/70 bg-amber-100/40 p-2 text-xs text-amber-900 dark:bg-amber-950/20 dark:text-amber-200">
-            {draft.warnings.map((warning, i) => (
-              <li key={i} className="flex items-start gap-1.5">
-                <TriangleAlert className="mt-0.5 size-3.5 shrink-0" />
-                <span>{warning}</span>
-              </li>
-            ))}
-          </ul>
+          <Alert variant="warning">
+            <TriangleAlert />
+            <AlertTitle>שימו לב לפני האישור</AlertTitle>
+            <AlertDescription>
+              <ul className="flex list-disc flex-col gap-0.5 ps-4">
+                {draft.warnings.map((warning, i) => (
+                  <li key={i}>{warning}</li>
+                ))}
+              </ul>
+            </AlertDescription>
+          </Alert>
         )}
 
-        <div className="grid grid-cols-1 sm:grid-cols-3 lg:grid-cols-5 gap-3">
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">בלדר</Label>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">בלדר</Label>
             <Input value={draft.courier} onChange={(e) => set("courier", e.target.value)} />
           </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">מספר חשבונית</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">מספר חשבונית</Label>
             <Input
               dir="ltr"
               value={draft.invoiceNumber}
               onChange={(e) => set("invoiceNumber", e.target.value)}
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">תאריך חשבונית</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">תאריך חשבונית</Label>
             <Input
               dir="ltr"
               type="date"
@@ -163,18 +185,19 @@ function StagedCourierCard({
               onChange={(e) => set("invoiceDate", e.target.value || null)}
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">סכום החשבונית</Label>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">סכום החשבונית</Label>
             <Input
               dir="ltr"
+              className="tabular-nums"
               inputMode="decimal"
               value={draft.amount ?? ""}
               onChange={(e) => set("amount", e.target.value || null)}
             />
           </div>
-          <div className="flex flex-col gap-1">
-            <Label className="text-xs">מטבע</Label>
-            <Select value={draft.currency} onValueChange={(v) => set("currency", v)}>
+          <div className="flex flex-col gap-1.5">
+            <Label className="text-xs font-medium text-muted-foreground">מטבע</Label>
+            <Select value={draft.currency} onValueChange={(v) => v && set("currency", v)}>
               <SelectTrigger className="w-full">
                 <SelectValue />
               </SelectTrigger>
@@ -197,50 +220,41 @@ function StagedCourierCard({
           onChange={(shipments) => set("shipments", shipments)}
         />
 
-        <div className="flex flex-col gap-1">
-          <Label className="text-xs">הערות</Label>
+        <div className="flex flex-col gap-1.5">
+          <Label className="text-xs font-medium text-muted-foreground">הערות</Label>
           <Textarea
             rows={2}
             value={draft.notes ?? ""}
             onChange={(e) => set("notes", e.target.value || null)}
           />
         </div>
-
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-muted-foreground">
-            נקלט: {formatDate(item.createdAt.toISOString().slice(0, 10))}
-            {item.fileName && (
-              <>
-                {" · "}
-                <bdi dir="ltr">{item.fileName}</bdi>
-              </>
-            )}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              className="gap-1 text-destructive"
-              disabled={pending}
-              onClick={() => setRejecting(true)}
-            >
-              <X className="size-4" />
-              דחה
-            </Button>
-            <Button
-              className="gap-1"
-              disabled={pending}
-              onClick={() => (allocations.length === 0 ? setConfirmEmpty(true) : approve())}
-            >
-              <Check className="size-4" />
-              {pending
-                ? "שומר..."
-                : allocations.length === 0
-                  ? "אשר והוסף למסד"
-                  : `אשר ורשום עלות ל-${allocations.length} שורות`}
-            </Button>
-          </div>
+      </CardPanel>
+      <CardFooter className="flex flex-wrap items-center justify-between gap-3 border-t bg-muted/30 py-4">
+        <span className="text-xs text-muted-foreground">
+          נקלט: {formatDate(item.createdAt.toISOString().slice(0, 10))}
+          {item.fileName && (
+            <>
+              {" · "}
+              <bdi dir="ltr">{item.fileName}</bdi>
+            </>
+          )}
+        </span>
+        <div className="flex gap-2">
+          <Button variant="destructive-outline" disabled={pending} onClick={() => setRejecting(true)}>
+            <X />
+            דחה
+          </Button>
+          <Button
+            loading={pending}
+            onClick={() => (allocations.length === 0 ? setConfirmEmpty(true) : approve())}
+          >
+            <Check />
+            {allocations.length === 0
+              ? "אשר והוסף למסד"
+              : `אשר ורשום עלות ל-${allocations.length} שורות`}
+          </Button>
         </div>
-      </CardContent>
+      </CardFooter>
 
       <AlertDialog open={rejecting} onOpenChange={setRejecting}>
         <AlertDialogContent>
@@ -252,13 +266,10 @@ function StagedCourierCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={reject}
-              className="bg-destructive text-white hover:bg-destructive/90"
-            >
+            <AlertDialogClose render={<Button variant="ghost" />}>ביטול</AlertDialogClose>
+            <AlertDialogClose render={<Button variant="destructive" />} onClick={reject}>
               דחה ומחק
-            </AlertDialogAction>
+            </AlertDialogClose>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -273,15 +284,16 @@ function StagedCourierCard({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>חזור לשיוך</AlertDialogCancel>
-            <AlertDialogAction
+            <AlertDialogClose render={<Button variant="ghost" />}>חזור לשיוך</AlertDialogClose>
+            <AlertDialogClose
+              render={<Button />}
               onClick={() => {
                 setConfirmEmpty(false);
                 approve();
               }}
             >
               אשר בלי שיוך
-            </AlertDialogAction>
+            </AlertDialogClose>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
