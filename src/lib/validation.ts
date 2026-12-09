@@ -359,6 +359,26 @@ export const shipmentUpdateInput = z
   );
 
 /**
+ * A correction to a bill of lading that is already on a line — the one write that
+ * may replace or clear `bol`. `currentBol` must repeat the value the caller saw, so
+ * a correction made against a stale read is refused instead of overwriting a
+ * newer number. `newBol` empty/null clears the field. `requestedBy` and `reason`
+ * are required: they are what the audit row is for.
+ */
+export const bolCorrectionInput = z.object({
+  lineId: z.number().int().positive(),
+  currentBol: z.string().trim().min(1, "currentBol חובה — שטר המטען שנמצא היום בשורה"),
+  newBol: optionalText,
+  carrier: optionalText,
+  requestedBy: z.string().trim().min(1, "requestedBy חובה — מי ביקש את התיקון").max(200),
+  reason: z.string().trim().min(1, "reason חובה — למה מתקנים").max(2000),
+  sourceEmailId: optionalText,
+  sourceQuote: optionalText,
+});
+
+export type BolCorrectionInput = z.infer<typeof bolCorrectionInput>;
+
+/**
  * One thing a supplier wrote to us about a purchase order, as the scheduled task
  * reports it: a bill of lading, a delayed delivery, or a request for payment.
  *
