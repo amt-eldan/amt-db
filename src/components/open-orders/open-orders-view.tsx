@@ -55,6 +55,11 @@ const STATUS_FILTERS: { value: string; label: string }[] = [
   { value: "neutral", label: "במסלול" },
 ];
 
+const STATUS_ORDER: Record<string, number> = { red: 0, blue: 1, orange: 2, neutral: 3, green: 4 };
+function statusRank(status: string): number {
+  return STATUS_ORDER[status] ?? 3;
+}
+
 /** Open-line figures for the header cards — computed on the server, see page.tsx. */
 export interface OpenStats {
   open: number;
@@ -145,7 +150,12 @@ export function OpenOrdersView({
       list.push(line);
       map.set(line.customerName, list);
     }
-    // Query already sorts: customer asc, created_at desc within group.
+    // Query already sorts: customer asc, created_at desc within group. Within
+    // each customer, order by status: red first, then blue, then the rest,
+    // green last. Array.sort is stable, so created_at order holds inside a colour.
+    for (const list of map.values()) {
+      list.sort((a, b) => statusRank(a.status) - statusRank(b.status));
+    }
     return Array.from(map.entries());
   }, [filtered]);
 
