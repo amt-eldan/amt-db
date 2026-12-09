@@ -1,8 +1,12 @@
 /**
- * Single shared-password auth, isolated in this module so it can be swapped
- * for real multi-user auth later (replace these functions + the login page).
+ * Session auth for the UI. Two ways in, one session: the shared password
+ * (APP_PASSWORD) and Google sign-in for allow-listed accounts (google-auth.ts).
  *
- * Session = signed httpOnly cookie: "<expiresAtMs>.<hmacSha256>".
+ * Session = signed httpOnly cookie: "<payload>.<hmacSha256>", where payload is
+ * "<expiresAtMs>" (password login) or "<expiresAtMs>~<base64url email>" (Google).
+ * The email is encoded because it contains dots, and the first dot splits the
+ * payload from the signature. Cookies issued before Google sign-in existed are
+ * the bare form and stay valid.
  * Uses Web Crypto so it runs in both Node and Edge (middleware) runtimes.
  */
 
@@ -51,24 +55,53 @@ export function checkPassword(password: string): boolean {
   return !!expected && secretEquals(password, expected);
 }
 
-/** Returns the cookie value for a fresh session. */
-export async function createSessionValue(): Promise<{ value: string; maxAgeSeconds: number }> {
+function toBase64Url(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  let bin = "";
+  for (const b of bytes) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(text: string): string | null {
+  try {
+    const bin = atob(text.replace(/-/g, "+").replace(/_/g, "/"));
+    return new TextDecoder().decode(Uint8Array.from(bin, (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
+}
+
+/** Who a valid session belongs to: a Google email, or null for the shared password. */
+export type Session = { email: string | null };
+
+/** Returns the cookie value for a fresh session; pass the email for a Google login. */
+export async function createSessionValue(
+  email?: string,
+): Promise<{ value: string; maxAgeSeconds: number }> {
   const expiresAt = Date.now() + SESSION_TTL_MS;
-  const payload = String(expiresAt);
+  const payload = email ? `${expiresAt}~${toBase64Url(email)}` : String(expiresAt);
   return {
     value: `${payload}.${await hmac(payload)}`,
     maxAgeSeconds: SESSION_TTL_MS / 1000,
   };
 }
 
-export async function verifySessionValue(cookieValue: string | undefined): Promise<boolean> {
-  if (!cookieValue) return false;
+export async function readSessionValue(cookieValue: string | undefined): Promise<Session | null> {
+  if (!cookieValue) return null;
   const dot = cookieValue.indexOf(".");
-  if (dot < 0) return false;
+  if (dot < 0) return null;
   const payload = cookieValue.slice(0, dot);
   const sig = cookieValue.slice(dot + 1);
-  const expiresAt = parseInt(payload, 10);
-  if (!Number.isFinite(expiresAt) || expiresAt < Date.now()) return false;
-  const expected = await hmac(payload);
-  return secretEquals(sig, expected);
+  if (!secretEquals(sig, await hmac(payload))) return null;
+
+  const tilde = payload.indexOf("~");
+  const expPart = tilde < 0 ? payload : payload.slice(0, tilde);
+  if (!/^\d+$/.test(expPart) || Number(expPart) < Date.now()) return null;
+  if (tilde < 0) return { email: null };
+  const email = fromBase64Url(payload.slice(tilde + 1));
+  return email ? { email } : null;
+}
+
+export async function verifySessionValue(cookieValue: string | undefined): Promise<boolean> {
+  return (await readSessionValue(cookieValue)) !== null;
 }
