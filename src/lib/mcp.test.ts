@@ -8,6 +8,7 @@ const {
   writeBolMatches,
   writeShipmentUpdates,
   recordMailUpdates,
+  correctBols,
 } = vi.hoisted(() => ({
   getBolWorklist: vi.fn(),
   getShipmentWorklist: vi.fn(),
@@ -15,11 +16,13 @@ const {
   writeBolMatches: vi.fn(),
   writeShipmentUpdates: vi.fn(),
   recordMailUpdates: vi.fn(),
+  correctBols: vi.fn(),
 }));
 
 vi.mock("@/db/queries", () => ({ getBolWorklist, getShipmentWorklist, getPoWatchlist }));
 vi.mock("./mail-updates-write", () => ({ recordMailUpdates }));
 vi.mock("./bol-write", () => ({ writeBolMatches }));
+vi.mock("./bol-correct", () => ({ correctBols }));
 vi.mock("./shipment-write", () => ({ writeShipmentUpdates }));
 
 const { handleMcpMessage } = await import("./mcp");
@@ -42,6 +45,7 @@ beforeEach(() => {
   writeBolMatches.mockReset();
   writeShipmentUpdates.mockReset();
   recordMailUpdates.mockReset();
+  correctBols.mockReset();
 });
 
 describe("initialize", () => {
@@ -92,7 +96,7 @@ describe("protocol plumbing", () => {
 });
 
 describe("tools/list", () => {
-  it("lists all six tools with the schemas generated from their Zod schemas", async () => {
+  it("lists all seven tools with the schemas generated from their Zod schemas", async () => {
     const { tools } = (await rpc("tools/list"))!.result as { tools: McpTool[] };
     expect(tools.map((t) => t.name)).toEqual([
       "bol_worklist",
@@ -101,6 +105,7 @@ describe("tools/list", () => {
       "shipment_update",
       "po_watchlist",
       "mail_updates_submit",
+      "bol_correct",
     ]);
 
     const matches = tools[1].inputSchema.properties as { matches: { anyOf: [{ items: object }] } };
@@ -291,5 +296,23 @@ describe("supplier mail about purchase orders", () => {
   it("tells the agent a PO-only match covers every open line of the order", async () => {
     const { tools } = (await rpc("tools/list"))!.result as { tools: McpTool[] };
     expect(tools[1].description).toContain("EVERY open line");
+  });
+});
+
+describe("bol_correct", () => {
+  it("passes valid corrections to the corrector", async () => {
+    correctBols.mockResolvedValue({ ok: true, corrected: 1 });
+    await call("bol_correct", {
+      corrections: { lineId: 499, currentBol: "111", newBol: "8032275333", requestedBy: "Eldan", reason: "wrong AWB" },
+    });
+    expect(correctBols).toHaveBeenCalledWith([
+      expect.objectContaining({ lineId: 499, newBol: "8032275333", requestedBy: "Eldan" }),
+    ]);
+  });
+
+  it("refuses a correction without requestedBy or reason", async () => {
+    const r = toolPayload(await call("bol_correct", { corrections: { lineId: 499, currentBol: "111", newBol: "2" } }));
+    expect(r.isError).toBe(true);
+    expect(correctBols).not.toHaveBeenCalled();
   });
 });

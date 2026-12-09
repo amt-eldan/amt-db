@@ -1,9 +1,10 @@
 import { z } from "zod";
 import { getBolWorklist, getPoWatchlist, getShipmentWorklist } from "@/db/queries";
+import { correctBols } from "./bol-correct";
 import { writeBolMatches } from "./bol-write";
 import { recordMailUpdates } from "./mail-updates-write";
 import { writeShipmentUpdates } from "./shipment-write";
-import { bolMatchInput, mailUpdateInput, shipmentUpdateInput } from "./validation";
+import { bolCorrectionInput, bolMatchInput, mailUpdateInput, shipmentUpdateInput } from "./validation";
 
 /**
  * A hand-rolled MCP server (JSON-RPC 2.0 over Streamable HTTP, stateless).
@@ -12,7 +13,7 @@ import { bolMatchInput, mailUpdateInput, shipmentUpdateInput } from "./validatio
  * purpose: its `StreamableHTTPServerTransport` is written against Node's
  * `IncomingMessage`/`ServerResponse`, while a Next 16 route handler is handed a
  * Web `Request` and must return a Web `Response`. Bridging the two needs an
- * adapter layer and a session store this server has no use for — it is six tools,
+ * adapter layer and a session store this server has no use for — it is seven tools,
  * no subscriptions, no server-initiated messages, and every call is independent.
  * What the SDK would have contributed is the dispatch below, which is short
  * enough to read in one sitting and has no upgrade path to get wrong.
@@ -58,7 +59,9 @@ const INSTRUCTIONS = `שרת שטרי המטען של AMT. שלוש משימות
 
 **מחיר קנייה:** אם המייל או ההזמנה נוקבים במחיר קנייה ליחידה בדולרים — שלח אותו כ-buyPriceUsd, **בדולרים ובלי להמיר**. מחיר ביורו או בליש"ט — אל תשלח; הזמנות כאלה נקלטות מהזמנת הרכש עצמה במערכת. השרת מביא את השער היציג של בנק ישראל לתאריך המסירה וממיר בעצמו, ושומר את השער שבו המיר. אל תחשב שערים ואל תמיר סכומים. מחיר שנקלט מהזמנת הרכש שלנו לא נדרס.
 
-אל תנחש: התאמה שאינך בטוח בה — החזר אותה עם confidence נמוך (מתחת ל-0.5) או אל תחזיר אותה בכלל. השרת מדלג על התאמה עמומה ומדווח עליה, ולעולם לא דורס שטר מטען שכבר קיים ולא דורס מה שאדם הזין ביד.`;
+אל תנחש: התאמה שאינך בטוח בה — החזר אותה עם confidence נמוך (מתחת ל-0.5) או אל תחזיר אותה בכלל. השרת מדלג על התאמה עמומה ומדווח עליה, ולעולם לא דורס שטר מטען שכבר קיים ולא דורס מה שאדם הזין ביד.
+
+**תיקון שטר מטען שגוי:** רק כשאדם ביקש במפורש — bol_correct, עם currentBol (השטר שבשורה עכשיו), newBol (ריק = מחיקה), requestedBy (מי ביקש) ו-reason. לעולם לא בריצה אוטומטית.`;
 
 export interface McpTool {
   name: string;
@@ -196,6 +199,25 @@ export const TOOLS: McpTool[] = [
         updates: oneOrMany(jsonSchemaOf(mailUpdateInput), "One update, or an array of them."),
       },
       required: ["updates"],
+      additionalProperties: false,
+    },
+  },
+  {
+    name: "bol_correct",
+    title: "תיקון שטר מטען קיים",
+    description:
+      "Replaces or clears a bill of lading that is ALREADY on a line — the only tool that may. Use it only when a person explicitly asked for the correction, never in an unattended run. " +
+      "Send one object or an array under `corrections`. `lineId`, `currentBol` (the value the line holds now — the write is refused if it differs, so a stale read cannot overwrite a newer number), " +
+      "`requestedBy` (who asked) and `reason` are required. `newBol` is the replacement; leave it empty to clear. `carrier` optional. " +
+      "The old shipment status, status text, ETA and check time are cleared, since they described the old number; delivered_at and the exchange rate are left for a person. " +
+      "Every correction is written to audit_log with old value, new value, requestedBy, reason and time. " +
+      "Returns { ok, corrected, unchanged, skipped, results }.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        corrections: oneOrMany(jsonSchemaOf(bolCorrectionInput), "One correction, or an array of them."),
+      },
+      required: ["corrections"],
       additionalProperties: false,
     },
   },
@@ -348,6 +370,12 @@ async function callTool(id: JsonRpcId, params: unknown): Promise<JsonRpcResponse
     const batch = parseBatch(args, "updates", mailUpdateInput, "עדכון");
     if ("error" in batch) return ok(id, toolError(batch.error));
     return ok(id, toolText(await recordMailUpdates(batch.items, "agent")));
+  }
+
+  if (name === "bol_correct") {
+    const batch = parseBatch(args, "corrections", bolCorrectionInput, "תיקון");
+    if ("error" in batch) return ok(id, toolError(batch.error));
+    return ok(id, toolText(await correctBols(batch.items)));
   }
 
   return fail(id, JSON_RPC_ERRORS.invalidParams, `Unknown tool: ${String(name)}`);
