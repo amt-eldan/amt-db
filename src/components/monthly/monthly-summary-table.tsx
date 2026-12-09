@@ -1,7 +1,7 @@
 "use client";
 
 import { Badge } from "@/components/ui/badge";
-import { Card, CardContent } from "@/components/ui/card";
+import { Card, CardPanel } from "@/components/ui/card";
 import {
   Table,
   TableBody,
@@ -36,10 +36,10 @@ export function MonthlySummaryTable({
   return (
     <>
       {/* Desktop table */}
-      <div className="hidden md:block rounded-lg border overflow-x-auto">
-        <Table>
-          <TableHeader>
-            <TableRow>
+      <div className="hidden overflow-hidden rounded-2xl border bg-card shadow-xs/5 md:block">
+        <Table className="scrollbar-thin">
+          <TableHeader className="bg-muted/50 [&_th]:h-11 [&_th]:text-xs [&_th]:font-semibold">
+            <TableRow className="hover:bg-transparent">
               <TableHead>לקוח</TableHead>
               <TableHead>מס&apos; הזמנה</TableHead>
               <TableHead>תאריך קבלת ההזמנה</TableHead>
@@ -54,17 +54,17 @@ export function MonthlySummaryTable({
               <TableHead>משלוח</TableHead>
               <TableHead>סך מכירה</TableHead>
               <TableHead>רווח</TableHead>
-              <TableHead className="w-20">פעולות</TableHead>
+              <TableHead className="w-14"><span className="sr-only">פעולות</span></TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.map((row) => (
-              <TableRow key={row.lineId}>
-                <TableCell>{row.customerName}</TableCell>
+              <TableRow key={row.lineId} className="group tabular-nums">
+                <TableCell className="font-medium">{row.customerName}</TableCell>
                 <TableCell dir="ltr" className="text-end">
                   {row.orderNumber}
                   {row.isOpen && (
-                    <Badge variant="outline" className="ms-1 text-amber-600">
+                    <Badge variant="warning" className="ms-1.5">
                       פתוחה
                     </Badge>
                   )}
@@ -101,12 +101,19 @@ export function MonthlySummaryTable({
                     <span className="text-muted-foreground">—</span>
                   )}
                 </TableCell>
-                <TableCell dir="ltr" className="text-end whitespace-nowrap">{formatILS(row.sale)}</TableCell>
+                <TableCell dir="ltr" className="text-end whitespace-nowrap font-medium">{formatILS(row.sale)}</TableCell>
                 <TableCell dir="ltr" className="text-end whitespace-nowrap">
                   {row.profit === null ? (
                     <Badge variant="outline" className="text-muted-foreground">ממתין</Badge>
                   ) : (
-                    <span className={cn(row.profit < 0 && "text-red-600")}>{formatILS(row.profit)}</span>
+                    <span
+                      className={cn(
+                        "font-semibold",
+                        row.profit < 0 ? "text-destructive-foreground" : "text-success-foreground",
+                      )}
+                    >
+                      {formatILS(row.profit)}
+                    </span>
                   )}
                 </TableCell>
                 <TableCell>
@@ -121,24 +128,30 @@ export function MonthlySummaryTable({
       {/* Mobile cards */}
       <div className="md:hidden flex flex-col gap-2">
         {rows.map((row) => (
-          <Card key={row.lineId} className="py-3">
-            <CardContent className="px-3 flex flex-col gap-1.5">
+          <Card key={row.lineId} className="rounded-xl">
+            <CardPanel className="flex flex-col gap-2 p-4">
               <div className="flex items-center justify-between gap-2">
-                <span className="font-medium truncate" dir="ltr">{row.pn ?? row.orderNumber}</span>
+                <span className="font-semibold truncate" dir="ltr">{row.pn ?? row.orderNumber}</span>
                 {row.isOpen && (
-                  <Badge variant="outline" className="text-amber-600">
+                  <Badge variant="warning">
                     פתוחה
                   </Badge>
                 )}
                 {row.profit === null ? (
                   <Badge variant="outline">ממתין</Badge>
                 ) : (
-                  <span className={cn("text-sm", row.profit < 0 && "text-red-600")} dir="ltr">
+                  <span
+                    className={cn(
+                      "text-sm font-semibold tabular-nums",
+                      row.profit < 0 ? "text-destructive-foreground" : "text-success-foreground",
+                    )}
+                    dir="ltr"
+                  >
                     {formatILS(row.profit)}
                   </span>
                 )}
               </div>
-              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground tabular-nums">
                 <span>{row.customerName}</span>
                 <span dir="ltr" className="text-start">{row.orderNumber}</span>
                 <span className="col-span-2">
@@ -154,7 +167,7 @@ export function MonthlySummaryTable({
                 <span>
                   כמות: <bdi dir="ltr">{formatNumber(row.qty)}</bdi>
                   {row.po.qty.check === "mismatch" && (
-                    <span className="text-amber-700 dark:text-amber-500">
+                    <span className="text-warning-foreground">
                       {" "}(רכש: <bdi dir="ltr">{formatNumber(row.po.qty.po)}</bdi>)
                     </span>
                   )}
@@ -166,7 +179,7 @@ export function MonthlySummaryTable({
                     {row.fxRate && ` × ${formatNumber(row.fxRate)}`})</bdi>
                   )}
                   {row.po.price.check === "mismatch" && (
-                    <span className="text-amber-700 dark:text-amber-500">
+                    <span className="text-warning-foreground">
                       {" "}(רכש: <bdi dir="ltr">{poPriceLabel(row.po.price.po, row.po.price.poCurrency)}</bdi>)
                     </span>
                   )}
@@ -184,7 +197,7 @@ export function MonthlySummaryTable({
                 )}
               </div>
               <EditButton onClick={() => onEdit(row)} />
-            </CardContent>
+            </CardPanel>
           </Card>
         ))}
       </div>
@@ -215,7 +228,7 @@ function BuyPriceCell({ row }: { row: MonthlyComputedRow }) {
         </span>
       )}
       {row.buyPriceForeign && row.buyPrice === null && (
-        <span className="text-xs text-amber-600">
+        <span className="text-xs text-warning-foreground">
           {row.deliveredAt ? "ממתין לשער" : "יומר בשער יום המסירה"}
         </span>
       )}
@@ -246,7 +259,7 @@ function PoGap({ check, children }: { check: PoComparison["qty"]["check"]; child
   if (check !== "mismatch") return null;
   return (
     <span
-      className="text-xs text-amber-700 dark:text-amber-500 font-medium"
+      className="mt-0.5 inline-flex rounded-sm bg-warning/10 px-1 text-xs font-medium text-warning-foreground"
       title="שונה ממה שמופיע בהזמנת הרכש לספק"
     >
       {children}
@@ -279,11 +292,8 @@ function DeliveryCell({ row }: { row: MonthlyComputedRow }) {
     <span className="flex flex-wrap items-center gap-1">
       {status && (
         <Badge
-          variant={status === "exception" ? "destructive" : "secondary"}
-          className={cn(
-            "whitespace-nowrap",
-            status === "delivered" && "bg-green-500/15 text-green-700 dark:text-green-500",
-          )}
+          variant={status === "exception" ? "error" : status === "delivered" ? "success" : "info"}
+          className="whitespace-nowrap"
         >
           {SHIPMENT_STATUS_LABELS[status]}
         </Badge>
