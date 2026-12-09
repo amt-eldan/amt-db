@@ -1,24 +1,40 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ChevronDown, Download, Search } from "lucide-react";
-import { LineEditSheet } from "@/components/lines/line-edit-sheet";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent } from "@/components/ui/card";
 import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu";
-import { Input } from "@/components/ui/input";
+  ChevronDown,
+  Download,
+  FileCheck2,
+  FileWarning,
+  Layers,
+  Plane,
+  Search,
+  SearchX,
+  Truck,
+  X,
+} from "lucide-react";
+import { LineEditSheet } from "@/components/lines/line-edit-sheet";
+import { PageHeader } from "@/components/shell/page-header";
+import { StatCard, StatGrid } from "@/components/shell/stat-card";
+import { Button } from "@/components/ui/button";
+import {
+  Empty,
+  EmptyContent,
+  EmptyDescription,
+  EmptyHeader,
+  EmptyMedia,
+  EmptyTitle,
+} from "@/components/ui/empty";
+import { InputGroup, InputGroupAddon, InputGroupInput } from "@/components/ui/input-group";
+import { Label } from "@/components/ui/label";
+import { Menu, MenuGroup, MenuGroupLabel, MenuItem, MenuPopup, MenuTrigger } from "@/components/ui/menu";
+import { SegmentedControl, SegmentedControlItem } from "@/components/ui/segmented-control";
 import { Switch } from "@/components/ui/switch";
 import type { LineRow } from "@/db/queries";
 import { hasBol } from "@/lib/bol";
 import { downloadCsv, toCsv, type CsvCell } from "@/lib/csv";
-import { formatDate } from "@/lib/format";
+import { formatDate, formatNumber } from "@/lib/format";
 import { SHIPMENT_STATUS_LABELS, asShipmentStatus } from "@/lib/shipment-status";
-import { cn } from "@/lib/utils";
 import { BolTable } from "./bol-table";
 
 export function BolView({ lines }: { lines: LineRow[] }) {
@@ -110,101 +126,164 @@ export function BolView({ lines }: { lines: LineRow[] }) {
     downloadCsv(filename, toCsv(headers, body));
   }
 
+  // The two switches were mutually exclusive, so they read as one three-way view.
+  const view = inAirOnly ? "air" : missingOnly ? "missing" : "all";
+  function setView(next: "air" | "missing" | "all") {
+    setInAirOnly(next === "air");
+    // mutually exclusive: a missing BOL is not in the air
+    setMissingOnly(next === "missing");
+  }
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h1 className="text-2xl font-bold">שטרי מטען</h1>
-          <p className="text-xs text-muted-foreground">
-            מספרי המשלוח לכל שורה — מולאו אוטומטית על ידי מעקב המשלוחים או ידנית
-          </p>
-        </div>
-        <div className="flex items-center gap-3">
-          <div className="flex items-center gap-2 text-sm">
-            <Switch id="archived" checked={showArchived} onCheckedChange={setShowArchived} />
-            <label htmlFor="archived" className="text-muted-foreground cursor-pointer">
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        icon={Truck}
+        title="שטרי מטען"
+        description="מספרי המשלוח לכל שורה — מולאו אוטומטית על ידי מעקב המשלוחים או ידנית"
+        actions={
+          <>
+            <Label
+              className="flex h-9 cursor-pointer items-center gap-2 rounded-lg border bg-card px-3 text-sm font-normal text-muted-foreground shadow-xs/5 sm:h-8"
+            >
+              <Switch id="archived" checked={showArchived} onCheckedChange={setShowArchived} />
               הצג ארכיון
-            </label>
-          </div>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" className="gap-1" disabled={allWithBol.length === 0}>
-                <Download className="size-4" />
+            </Label>
+            <Menu>
+              <MenuTrigger render={<Button variant="outline" disabled={allWithBol.length === 0} />}>
+                <Download />
                 ייצוא CSV
-                <ChevronDown className="size-4 opacity-60" />
-              </Button>
-            </DropdownMenuTrigger>
-            {/* Each scope carries its row count, so which file is the complete
-                one is visible before clicking rather than after opening it. */}
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => exportRows(allWithBol, "שטרי-מטען-הכל.csv")}>
-                כל שטרי המטען ({allWithBol.length})
-              </DropdownMenuItem>
-              <DropdownMenuItem
-                disabled={filtered.length === 0}
-                onSelect={() => exportRows(filtered, "שטרי-מטען-מסונן.csv")}
-              >
-                מה שמוצג כרגע ({filtered.length})
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
+                <ChevronDown className="opacity-60" />
+              </MenuTrigger>
+              {/* Each scope carries its row count, so which file is the complete
+                  one is visible before clicking rather than after opening it. */}
+              <MenuPopup align="end">
+                <MenuGroup>
+                  <MenuGroupLabel>מה לייצא</MenuGroupLabel>
+                  <MenuItem onClick={() => exportRows(allWithBol, "שטרי-מטען-הכל.csv")}>
+                    כל שטרי המטען
+                    <span className="ms-auto ps-4 text-xs tabular-nums text-muted-foreground">
+                      {allWithBol.length}
+                    </span>
+                  </MenuItem>
+                  <MenuItem
+                    disabled={filtered.length === 0}
+                    onClick={() => exportRows(filtered, "שטרי-מטען-מסונן.csv")}
+                  >
+                    מה שמוצג כרגע
+                    <span className="ms-auto ps-4 text-xs tabular-nums text-muted-foreground">
+                      {filtered.length}
+                    </span>
+                  </MenuItem>
+                </MenuGroup>
+              </MenuPopup>
+            </Menu>
+          </>
+        }
+      >
+        <StatGrid>
+          <StatCard
+            icon={Plane}
+            label="באוויר"
+            value={formatNumber(stats.inAir)}
+            tone="info"
+            onClick={() => setView(view === "air" ? "all" : "air")}
+            active={view === "air"}
+          />
+          <StatCard
+            icon={FileCheck2}
+            label="עם שטר מטען"
+            value={formatNumber(stats.withBol)}
+            tone="success"
+          />
+          <StatCard
+            icon={FileWarning}
+            label="חסרים"
+            value={formatNumber(stats.missing)}
+            tone={stats.missing > 0 ? "warning" : "muted"}
+            onClick={() => setView(view === "missing" ? "all" : "missing")}
+            active={view === "missing"}
+          />
+          <StatCard
+            icon={Layers}
+            label={showArchived ? "שורות בארכיון" : "שורות פתוחות"}
+            value={formatNumber(stats.total)}
+            tone="muted"
+          />
+        </StatGrid>
+      </PageHeader>
 
-      <div className="grid grid-cols-3 gap-2 md:gap-4">
-        <StatCard label="באוויר" value={stats.inAir} />
-        <StatCard label="עם שטר מטען" value={stats.withBol} />
-        <StatCard label="חסרים" value={stats.missing} alert={stats.missing > 0} />
-      </div>
-
-      <div className="flex flex-col sm:flex-row sm:items-center gap-2">
-        <div className="relative flex-1">
-          <Search className="absolute start-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground" />
-          <Input
+      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
+        <InputGroup className="lg:max-w-lg">
+          <InputGroupAddon>
+            <Search />
+          </InputGroupAddon>
+          <InputGroupInput
             placeholder="חיפוש לקוח / מס' הזמנה / P/N / הזמנת רכש / ספק / שטר מטען / סטטוס..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="ps-9"
+            aria-label="חיפוש"
           />
-        </div>
-        <div className="flex items-center gap-2 text-sm">
-          <Switch
-            id="in-air"
-            checked={inAirOnly}
-            onCheckedChange={(v) => {
-              setInAirOnly(v);
-              if (v) setMissingOnly(false); // mutually exclusive: a missing BOL is not in the air
-            }}
-          />
-          <label htmlFor="in-air" className="text-muted-foreground cursor-pointer whitespace-nowrap">
-            רק באוויר
-          </label>
-        </div>
-        <div className="flex items-center gap-2 text-sm">
-          <Switch
-            id="missing"
-            checked={missingOnly}
-            onCheckedChange={(v) => {
-              setMissingOnly(v);
-              if (v) setInAirOnly(false);
-            }}
-          />
-          <label htmlFor="missing" className="text-muted-foreground cursor-pointer whitespace-nowrap">
-            רק חסרי שטר מטען
-          </label>
-        </div>
+          {search && (
+            <InputGroupAddon align="inline-end">
+              <Button variant="ghost" size="icon-xs" aria-label="ניקוי החיפוש" onClick={() => setSearch("")}>
+                <X />
+              </Button>
+            </InputGroupAddon>
+          )}
+        </InputGroup>
+        <SegmentedControl aria-label="תצוגה">
+          {(
+            [
+              { value: "air", label: "רק באוויר", icon: Plane },
+              { value: "missing", label: "רק חסרי שטר מטען", icon: FileWarning },
+              { value: "all", label: "הכל", icon: Layers },
+            ] as const
+          ).map((option) => (
+            <SegmentedControlItem
+              key={option.value}
+              data-pressed={view === option.value ? "" : undefined}
+              aria-pressed={view === option.value}
+              onClick={() => setView(option.value)}
+            >
+              <option.icon />
+              {option.label}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+        <span className="text-xs text-muted-foreground tabular-nums lg:ms-auto">
+          {formatNumber(filtered.length)} שורות מוצגות
+        </span>
       </div>
 
       {filtered.length === 0 ? (
-        <Card>
-          <CardContent className="py-12 text-center text-muted-foreground">
-            {lines.length === 0
-              ? "אין עדיין שורות במערכת."
-              : inAirOnly && !search
-                ? "אין משלוחים באוויר. שורה נכללת כאן כשיש לה שטר מטען והיא עוד לא נמסרה."
-                : "לא נמצאו שורות מתאימות לחיפוש או לסינון."}
-          </CardContent>
-        </Card>
+        <Empty className="rounded-2xl border border-dashed bg-card/50 py-16">
+          <EmptyHeader>
+            <EmptyMedia variant="icon">
+              {lines.length === 0 ? <Truck /> : inAirOnly && !search ? <Plane /> : <SearchX />}
+            </EmptyMedia>
+            <EmptyTitle>
+              {lines.length === 0
+                ? "אין עדיין שורות"
+                : inAirOnly && !search
+                  ? "אין משלוחים באוויר"
+                  : "אין תוצאות"}
+            </EmptyTitle>
+            <EmptyDescription>
+              {lines.length === 0
+                ? "אין עדיין שורות במערכת."
+                : inAirOnly && !search
+                  ? "אין משלוחים באוויר. שורה נכללת כאן כשיש לה שטר מטען והיא עוד לא נמסרה."
+                  : "לא נמצאו שורות מתאימות לחיפוש או לסינון."}
+            </EmptyDescription>
+          </EmptyHeader>
+          {lines.length > 0 && view !== "all" && (
+            <EmptyContent>
+              <Button variant="outline" onClick={() => setView("all")}>
+                הצג את כל השורות
+              </Button>
+            </EmptyContent>
+          )}
+        </Empty>
       ) : (
         <BolTable rows={filtered} onEdit={setEditing} />
       )}
@@ -233,15 +312,4 @@ function isInAir(line: LineRow): boolean {
 function statusLabel(status: string | null): string {
   const known = asShipmentStatus(status);
   return known ? SHIPMENT_STATUS_LABELS[known] : "";
-}
-
-function StatCard({ label, value, alert }: { label: string; value: number; alert?: boolean }) {
-  return (
-    <Card className="py-3">
-      <CardContent className="px-4">
-        <p className={cn("text-2xl font-bold", alert && "text-amber-600")}>{value}</p>
-        <p className="text-xs text-muted-foreground">{label}</p>
-      </CardContent>
-    </Card>
-  );
 }

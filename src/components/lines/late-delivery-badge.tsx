@@ -1,3 +1,4 @@
+import { Clock } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { wasDeliveredLate } from "@/lib/status";
 
@@ -21,11 +22,8 @@ export function LateDeliveryBadge({
 }) {
   if (!wasDeliveredLate(line)) return null;
   return (
-    <Badge
-      variant="outline"
-      className="whitespace-nowrap border-red-500/40 text-red-700 dark:text-red-400"
-      title="המשלוח נמסר אחרי תאריך האספקה החוזי"
-    >
+    <Badge variant="error" className="whitespace-nowrap" title="המשלוח נמסר אחרי תאריך האספקה החוזי">
+      <Clock />
       נמסר באיחור
     </Badge>
   );

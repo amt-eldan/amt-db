@@ -1,3 +1,4 @@
+import { FileScan, Inbox, PencilLine, Receipt } from "lucide-react";
 import { getCustomers, getStagedOrders } from "@/db/queries";
 import { IntakeForm } from "@/components/intake/intake-form";
 import {
@@ -7,7 +8,9 @@ import {
 } from "@/components/intake/staged-list";
 import { UploadOrderButton } from "@/components/intake/upload-order-button";
 import { UploadPurchaseOrderButton } from "@/components/intake/upload-purchase-order-button";
-import { Separator } from "@/components/ui/separator";
+import { PageHeader } from "@/components/shell/page-header";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsPanel, TabsTab } from "@/components/ui/tabs";
 import { stagedPayload, stagedWarnings } from "@/lib/validation";
 
 export const dynamic = "force-dynamic";
@@ -42,31 +45,60 @@ export default async function IntakePage() {
     });
   }
 
+  const pendingCount = stagedItems.length + invalidStaged.length;
+
   return (
-    <div className="flex flex-col gap-6 max-w-4xl">
-      <div>
-        <h1 className="text-2xl font-bold">קליטת הזמנה</h1>
-        <p className="text-sm text-muted-foreground">
-          הזנה ידנית של הזמנת לקוח, אישור הזמנות שנסרקו אוטומטית, וקליטת מחירי קנייה מהזמנת רכש
-          שלנו לספק.
-        </p>
-      </div>
+    <div className="flex max-w-5xl flex-col gap-6">
+      <PageHeader
+        icon={Inbox}
+        title="קליטת הזמנה"
+        description="הזנה ידנית של הזמנת לקוח, אישור הזמנות שנסרקו אוטומטית, וקליטת מחירי קנייה מהזמנת רכש שלנו לספק."
+      />
 
-      <UploadOrderButton />
+      {/* keepMounted: a half-typed form or an edited scanned order survives a
+          look at another tab. */}
+      <Tabs defaultValue="scanned" className="gap-5">
+        <TabsList className="max-w-full overflow-x-auto">
+          <TabsTab value="scanned">
+            <FileScan />
+            הזמנות סרוקות
+            {pendingCount > 0 && (
+              <Badge size="sm" className="ms-0.5 rounded-full">
+                {pendingCount}
+              </Badge>
+            )}
+          </TabsTab>
+          <TabsTab value="manual">
+            <PencilLine />
+            הזנה ידנית
+          </TabsTab>
+          {/* The other direction: our order to a supplier, which is where the unit
+              buy price lives. Kept on its own tab, apart from the customer-order
+              upload, because reading one document with the other's extractor
+              writes a cost as a revenue. */}
+          <TabsTab value="purchase">
+            <Receipt />
+            הזמנת רכש לספק
+          </TabsTab>
+        </TabsList>
 
-      <StagedList items={stagedItems} invalid={invalidStaged} />
+        <TabsPanel keepMounted value="scanned" className="flex flex-col gap-5">
+          <UploadOrderButton />
+          <div className="flex items-center gap-2">
+            <h2 className="text-base font-semibold">ממתינות לאישור</h2>
+            <Badge variant="secondary" className="tabular-nums">{stagedItems.length}</Badge>
+          </div>
+          <StagedList items={stagedItems} invalid={invalidStaged} />
+        </TabsPanel>
 
-      <Separator />
+        <TabsPanel keepMounted value="manual">
+          <IntakeForm customers={customers} />
+        </TabsPanel>
 
-      {/* The other direction: our order to a supplier, which is where the unit
-          buy price lives. Kept visually apart from the customer-order upload
-          above, because reading one document with the other's extractor writes a
-          cost as a revenue. */}
-      <UploadPurchaseOrderButton />
-
-      <Separator />
-
-      <IntakeForm customers={customers} />
+        <TabsPanel keepMounted value="purchase">
+          <UploadPurchaseOrderButton />
+        </TabsPanel>
+      </Tabs>
     </div>
   );
 }

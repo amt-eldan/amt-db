@@ -6,8 +6,8 @@ import { Button } from "@/components/ui/button";
 /** Row-level "ערוך" button, shared by the monthly ledger and the BOL page. */
 export function EditButton({ onClick }: { onClick: () => void }) {
   return (
-    <Button size="sm" variant="ghost" className="h-7 w-fit gap-1" onClick={onClick}>
-      <Pencil className="size-3.5" />
+    <Button size="xs" variant="ghost" className="w-fit text-muted-foreground hover:text-foreground" onClick={onClick}>
+      <Pencil />
       ערוך
     </Button>
   );

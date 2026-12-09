@@ -2,23 +2,21 @@
 
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import { Plus, Trash2 } from "lucide-react";
+import { FileText, ListOrdered, Plus, Save, ShieldAlert, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { createOrder } from "@/app/actions/orders";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "@/components/ui/alert-dialog";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Card,
+  CardDescription,
+  CardFooter,
+  CardHeader,
+  CardPanel,
+  CardTitle,
+} from "@/components/ui/card";
+import { Field, FieldDescription, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
 import {
   Table,
   TableBody,
@@ -27,8 +25,11 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
+import { Tooltip, TooltipPopup, TooltipTrigger } from "@/components/ui/tooltip";
 import type { Customer } from "@/db/schema";
 import { customerFromOrderNumber, isModOrderNumber } from "@/lib/validation";
+import { formatILS } from "@/lib/format";
+import { ConfirmDialog } from "./confirm-dialog";
 import { CustomerCombobox } from "./customer-combobox";
 
 interface LineDraft {
@@ -112,35 +113,40 @@ export function IntakeForm({ customers }: { customers: Customer[] }) {
     submit(false);
   }
 
+  // Display only: what the lines add up to as typed, so a misplaced decimal
+  // point shows before the order is saved.
+  const draftTotal = lines.reduce((sum, l) => {
+    const qty = parseFloat(l.qty);
+    const price = parseFloat(l.unitPrice);
+    return Number.isFinite(qty) && Number.isFinite(price) ? sum + qty * price : sum;
+  }, 0);
+  const filledLines = lines.filter((l) => l.pn.trim() || l.qty.trim()).length;
+
   return (
     <Card>
-      <CardHeader>
-        <CardTitle>הזנה ידנית</CardTitle>
+      <CardHeader className="border-b">
+        <CardTitle className="flex items-center gap-2 text-base">
+          <FileText className="size-4 text-primary" />
+          הזנה ידנית
+        </CardTitle>
+        <CardDescription>הזמנת לקוח שהגיעה שלא כ-PDF — פרטי ההזמנה ואז השורות.</CardDescription>
       </CardHeader>
-      <CardContent>
-        <form onSubmit={onSubmit} className="flex flex-col gap-4">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-            <div className="flex flex-col gap-1.5">
-              <Label>לקוח</Label>
+      <form onSubmit={onSubmit}>
+        <CardPanel className="flex flex-col gap-6 pt-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <Field>
+              <FieldLabel>לקוח</FieldLabel>
               <CustomerCombobox
                 customers={customers}
                 value={customerName}
                 onChange={setCustomerName}
               />
               {byPrefix && (
-                <p className="text-xs text-muted-foreground">
-                  הזמנה שמתחילה ב-966 — הלקוח הוא {byPrefix}.
-                </p>
+                <FieldDescription>הזמנה שמתחילה ב-966 — הלקוח הוא {byPrefix}.</FieldDescription>
               )}
-              {isMod && (
-                <p className="text-xs text-amber-600">
-                  הזמנת משהב&quot;ט — הלקוח הוא מספר קבוצת הרכש (למשל 134), לא &quot;משרד
-                  הביטחון&quot;.
-                </p>
-              )}
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="orderNumber">מספר הזמנה</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="orderNumber">מספר הזמנה</FieldLabel>
               <Input
                 id="orderNumber"
                 dir="ltr"
@@ -148,9 +154,9 @@ export function IntakeForm({ customers }: { customers: Customer[] }) {
                 onChange={(e) => onOrderNumberChange(e.target.value)}
                 placeholder="0226P02556 / 4441537295"
               />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor="orderDate">תאריך הזמנה</Label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="orderDate">תאריך הזמנה</FieldLabel>
               <Input
                 id="orderDate"
                 dir="ltr"
@@ -158,96 +164,122 @@ export function IntakeForm({ customers }: { customers: Customer[] }) {
                 value={orderDate}
                 onChange={(e) => setOrderDate(e.target.value)}
               />
+            </Field>
+          </div>
+
+          {isMod && (
+            <Alert variant="warning">
+              <ShieldAlert />
+              <AlertDescription>
+                הזמנת משהב&quot;ט — הלקוח הוא מספר קבוצת הרכש (למשל 134), לא &quot;משרד
+                הביטחון&quot;.
+              </AlertDescription>
+            </Alert>
+          )}
+
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="flex items-center gap-2 text-sm font-medium">
+                <ListOrdered className="size-4 text-muted-foreground" />
+                שורות ההזמנה
+                <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-normal text-muted-foreground tabular-nums">
+                  {lines.length}
+                </span>
+              </h3>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setLines((prev) => [...prev, emptyLine()])}
+              >
+                <Plus />
+                הוסף שורה
+              </Button>
+            </div>
+            <div className="overflow-hidden rounded-xl border">
+              <Table>
+                <TableHeader className="bg-muted/50">
+                  <TableRow>
+                    <TableHead className="w-8 text-center">#</TableHead>
+                    <TableHead>P/N</TableHead>
+                    <TableHead>מק&quot;ט (SKU)</TableHead>
+                    <TableHead className="w-24">כמות</TableHead>
+                    <TableHead className="w-32">מחיר ליח&apos; (₪)</TableHead>
+                    <TableHead className="w-40">תאריך אספקה חוזי</TableHead>
+                    <TableHead className="w-10" />
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {lines.map((line, i) => (
+                    <TableRow key={i} className="hover:bg-transparent">
+                      <TableCell className="text-center text-xs text-muted-foreground tabular-nums">{i + 1}</TableCell>
+                      <TableCell className="p-1.5">
+                        <Input dir="ltr" size="sm" className="font-mono" aria-label={`P/N שורה ${i + 1}`} value={line.pn} onChange={(e) => setLine(i, "pn", e.target.value)} />
+                      </TableCell>
+                      <TableCell className="p-1.5">
+                        <Input dir="ltr" size="sm" aria-label={`מק"ט שורה ${i + 1}`} value={line.sku} onChange={(e) => setLine(i, "sku", e.target.value)} />
+                      </TableCell>
+                      <TableCell className="p-1.5">
+                        <Input dir="ltr" size="sm" className="tabular-nums" inputMode="decimal" aria-label={`כמות שורה ${i + 1}`} value={line.qty} onChange={(e) => setLine(i, "qty", e.target.value)} />
+                      </TableCell>
+                      <TableCell className="p-1.5">
+                        <Input dir="ltr" size="sm" className="tabular-nums" inputMode="decimal" aria-label={`מחיר שורה ${i + 1}`} value={line.unitPrice} onChange={(e) => setLine(i, "unitPrice", e.target.value)} />
+                      </TableCell>
+                      <TableCell className="p-1.5">
+                        <Input dir="ltr" size="sm" type="date" aria-label={`אספקה חוזית שורה ${i + 1}`} value={line.contractDueDate} onChange={(e) => setLine(i, "contractDueDate", e.target.value)} />
+                      </TableCell>
+                      <TableCell className="p-1.5">
+                        <Tooltip>
+                          <TooltipTrigger
+                            render={
+                              <Button
+                                type="button"
+                                variant="ghost"
+                                size="icon-sm"
+                                className="text-muted-foreground hover:text-destructive"
+                                aria-label="הסר שורה"
+                                onClick={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
+                                disabled={lines.length === 1}
+                              />
+                            }
+                          >
+                            <Trash2 />
+                          </TooltipTrigger>
+                          <TooltipPopup>הסר שורה</TooltipPopup>
+                        </Tooltip>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
             </div>
           </div>
+        </CardPanel>
+        <CardFooter className="flex-wrap justify-between gap-3 border-t bg-muted/40 py-4 in-[[data-slot=card]:has(>[data-slot=card-panel])]:pt-4">
+          <p className="text-sm text-muted-foreground">
+            <span className="tabular-nums">{filledLines}</span> שורות · סה&quot;כ{" "}
+            <span className="font-medium text-foreground tabular-nums" dir="ltr">
+              {formatILS(draftTotal)}
+            </span>
+          </p>
+          <Button type="submit" loading={pending}>
+            <Save />
+            הוסף למעקב
+          </Button>
+        </CardFooter>
+      </form>
 
-          <div className="rounded-lg border overflow-x-auto">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>P/N</TableHead>
-                  <TableHead>מק&quot;ט (SKU)</TableHead>
-                  <TableHead className="w-24">כמות</TableHead>
-                  <TableHead className="w-32">מחיר ליח&apos; (₪)</TableHead>
-                  <TableHead className="w-40">תאריך אספקה חוזי</TableHead>
-                  <TableHead className="w-10" />
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {lines.map((line, i) => (
-                  <TableRow key={i}>
-                    <TableCell>
-                      <Input dir="ltr" value={line.pn} onChange={(e) => setLine(i, "pn", e.target.value)} />
-                    </TableCell>
-                    <TableCell>
-                      <Input dir="ltr" value={line.sku} onChange={(e) => setLine(i, "sku", e.target.value)} />
-                    </TableCell>
-                    <TableCell>
-                      <Input dir="ltr" inputMode="decimal" value={line.qty} onChange={(e) => setLine(i, "qty", e.target.value)} />
-                    </TableCell>
-                    <TableCell>
-                      <Input dir="ltr" inputMode="decimal" value={line.unitPrice} onChange={(e) => setLine(i, "unitPrice", e.target.value)} />
-                    </TableCell>
-                    <TableCell>
-                      <Input dir="ltr" type="date" value={line.contractDueDate} onChange={(e) => setLine(i, "contractDueDate", e.target.value)} />
-                    </TableCell>
-                    <TableCell>
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="size-7 text-muted-foreground"
-                        onClick={() => setLines((prev) => prev.filter((_, idx) => idx !== i))}
-                        disabled={lines.length === 1}
-                      >
-                        <Trash2 className="size-3.5" />
-                      </Button>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          <div className="flex items-center justify-between">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="gap-1"
-              onClick={() => setLines((prev) => [...prev, emptyLine()])}
-            >
-              <Plus className="size-4" />
-              הוסף שורה
-            </Button>
-            <Button type="submit" disabled={pending}>
-              {pending ? "שומר..." : "הוסף למעקב"}
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-
-      <AlertDialog open={!!duplicatePrompt} onOpenChange={(open) => !open && setDuplicatePrompt(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>הזמנה כפולה</AlertDialogTitle>
-            <AlertDialogDescription>
-              {duplicatePrompt} — להוסיף בכל זאת?
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>ביטול</AlertDialogCancel>
-            <AlertDialogAction
-              onClick={() => {
-                setDuplicatePrompt(null);
-                submit(true);
-              }}
-            >
-              הוסף בכל זאת
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <ConfirmDialog
+        open={!!duplicatePrompt}
+        onOpenChange={(open) => !open && setDuplicatePrompt(null)}
+        title="הזמנה כפולה"
+        description={<>{duplicatePrompt} — להוסיף בכל זאת?</>}
+        confirmLabel="הוסף בכל זאת"
+        onConfirm={() => {
+          setDuplicatePrompt(null);
+          submit(true);
+        }}
+      />
     </Card>
   );
 }
