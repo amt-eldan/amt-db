@@ -1,44 +1,25 @@
-"use client";
+import { googleAuthEnabled } from "@/lib/google-auth";
+import { LoginForm } from "./login-form";
 
-import { useActionState } from "react";
-import { login } from "@/app/actions/auth";
-import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+const GOOGLE_ERRORS: Record<string, string> = {
+  google_not_allowed: "חשבון ה-Google הזה לא מורשה להיכנס למערכת",
+  google_cancelled: "הכניסה עם Google בוטלה",
+  google_state: "הכניסה עם Google פגה — נסו שוב",
+  google_failed: "הכניסה עם Google נכשלה — נסו שוב",
+  google_off: "כניסה עם Google לא מוגדרת",
+};
 
-export default function LoginPage() {
-  const [state, formAction, pending] = useActionState(login, undefined);
-
+export default async function LoginPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ error?: string }>;
+}) {
+  const { error } = await searchParams;
   return (
-    <main className="flex flex-1 items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader className="text-center">
-          <CardTitle className="text-2xl">AMT — מעקב הזמנות</CardTitle>
-          <CardDescription>יש להזין את סיסמת המערכת</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form action={formAction} className="flex flex-col gap-4">
-            <div className="flex flex-col gap-2">
-              <Label htmlFor="password">סיסמה</Label>
-              <Input
-                id="password"
-                name="password"
-                type="password"
-                autoFocus
-                required
-                dir="ltr"
-              />
-            </div>
-            {state?.error && (
-              <p className="text-sm text-destructive">{state.error}</p>
-            )}
-            <Button type="submit" disabled={pending}>
-              {pending ? "מתחבר..." : "כניסה"}
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-    </main>
+    <LoginForm
+      passwordEnabled={!!process.env.APP_PASSWORD || !googleAuthEnabled()}
+      googleEnabled={googleAuthEnabled()}
+      googleError={error ? GOOGLE_ERRORS[error] : undefined}
+    />
   );
 }

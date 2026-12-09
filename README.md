@@ -37,11 +37,24 @@ npm run dev                      # http://localhost:3000
 | משתנה | תיאור |
 |---|---|
 | `DATABASE_URL` | מחרוזת חיבור **pooled** מ-Neon (הכתובת עם `-pooler`) |
-| `APP_PASSWORD` | הסיסמה המשותפת לכניסה למערכת |
+| `APP_PASSWORD` | הסיסמה המשותפת לכניסה למערכת (אפשרות ב'; אם ריק — רק Google, ואז חובה `SESSION_SECRET`) |
+| `GOOGLE_CLIENT_ID`<br>`GOOGLE_CLIENT_SECRET`<br>`GOOGLE_ALLOWED_EMAILS` | **אופציונלי.** כפתור "כניסה עם Google" — ראה "כניסה עם Google" למטה |
 | `INGEST_TOKEN` | טוקן ל-API של קליטת הזמנות סרוקות |
 | `BOL_AGENT_TOKEN` | טוקן ל-API של מעקב שטרי המטען, וגם הטוקן שבכתובת ה-MCP connector (נפרד, כדי שיהיה אפשר להחליף אותו לבד) |
 | `ANTHROPIC_API_KEY` | חילוץ קובצי PDF שמועלים ידנית |
 | `GMAIL_SERVICE_ACCOUNT_EMAIL`<br>`GMAIL_SERVICE_ACCOUNT_KEY`<br>`GMAIL_MAILBOX` | **אופציונלי.** גישת קריאה לתיבת המייל, לכפתור "סנכרון שטרי מטען" — ראה למטה |
+
+## כניסה עם Google
+
+מסך הכניסה מציע שתי דרכים: כפתור Google לחשבונות מורשים, והסיסמה המשותפת (`APP_PASSWORD`).
+שתיהן יוצרות את אותו session ל-30 יום; כניסה עם Google נרשמת ב-audit log עם כתובת המייל.
+
+1. [Google Cloud Console](https://console.cloud.google.com/apis/credentials) → **Create credentials → OAuth client ID** → סוג **Web application**.
+   (בפעם הראשונה מבקשים להגדיר OAuth consent screen: User type **Internal** אם כל המשתמשים בדומיין של Google Workspace, אחרת **External** ולהוסיף אותם כ-test users או לפרסם.)
+2. **Authorized redirect URIs**: `https://<הדומיין-בפרודקשן>/api/auth/google/callback` (ולפיתוח: `http://localhost:3000/api/auth/google/callback`).
+3. מעתיקים את ה-Client ID וה-Client secret ל-`GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET`.
+4. `GOOGLE_ALLOWED_EMAILS` — מי מורשה: כתובות מלאות ו/או דומיין שלם (`@atrium-mt.com`), מופרדים בפסיק.
+   **חובה** — בלעדיו הכפתור לא מוצג, כדי שלא כל חשבון Google בעולם יוכל להיכנס.
 
 ## Neon
 
@@ -75,6 +88,9 @@ duplicate_object $$` (ל-Postgres אין `ADD CONSTRAINT IF NOT EXISTS`). זה �
 ```bash
 npx vercel env add DATABASE_URL production
 npx vercel env add APP_PASSWORD production
+npx vercel env add GOOGLE_CLIENT_ID production
+npx vercel env add GOOGLE_CLIENT_SECRET production
+npx vercel env add GOOGLE_ALLOWED_EMAILS production
 npx vercel env add INGEST_TOKEN production
 npx vercel env add BOL_AGENT_TOKEN production
 ```

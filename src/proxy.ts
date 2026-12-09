@@ -29,9 +29,11 @@ export async function proxy(request: NextRequest) {
 
   // /api/staged and /api/bol authenticate with their own bearer tokens, and
   // /api/mcp with the token in its path (it is called by Anthropic's
-  // infrastructure, which carries no session cookie); /login is public.
+  // infrastructure, which carries no session cookie); /login and the Google
+  // sign-in round trip (/api/auth/google, …/callback) are public.
   if (
     pathname === "/login" ||
+    pathname.startsWith("/api/auth/google") ||
     pathname.startsWith("/api/staged") ||
     pathname.startsWith("/api/bol") ||
     pathname.startsWith("/api/mcp")
