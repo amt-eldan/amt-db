@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gte, isNotNull, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gte, isNotNull, isNull, ne, sql } from "drizzle-orm";
 import { z } from "zod";
 import { db } from "@/db";
 import {
@@ -74,6 +74,9 @@ export interface LineRow {
   poUnitCost: string | null;
   poCurrency: string | null;
   poQty: string | null;
+  /** The supplier document behind the price; anything but 'invoice' is provisional. */
+  priceDocType: string | null;
+  priceDocDate: string | null;
   notes: string | null;
   manualStatus: string | null;
   isOpen: boolean;
@@ -91,7 +94,7 @@ export interface LineRow {
  * lands in the month it was actually entered, and `::text` so the driver hands
  * back "yyyy-mm-dd" like every other date in `LineRow`.
  */
-const receivedDateSql = sql<string>`coalesce(${orders.orderDate}, (${orders.createdAt} at time zone 'Asia/Jerusalem')::date)`;
+export const receivedDateSql = sql<string>`coalesce(${orders.orderDate}, (${orders.createdAt} at time zone 'Asia/Jerusalem')::date)`;
 
 /**
  * Every column a line editor may write, shared by the open-orders list and the
@@ -135,6 +138,8 @@ const lineColumns = {
   poUnitCost: orderLines.poUnitCost,
   poCurrency: orderLines.poCurrency,
   poQty: orderLines.poQty,
+  priceDocType: orderLines.priceDocType,
+  priceDocDate: orderLines.priceDocDate,
   notes: orderLines.notes,
   manualStatus: orderLines.manualStatus,
   isOpen: orderLines.isOpen,
@@ -263,12 +268,6 @@ export interface BolWorklistRow {
   poNumber: string | null;
   supplier: string | null;
   contractDueDate: string | null;
-  /**
-   * Already-known foreign buy price and its currency, so the agent looks for one
-   * only when it is missing.
-   */
-  buyPriceForeign: string | null;
-  buyCurrency: string | null;
 }
 
 /**
@@ -292,8 +291,6 @@ export async function getBolWorklist(): Promise<BolWorklistRow[]> {
       poNumber: orderLines.poNumber,
       supplier: orderLines.supplier,
       contractDueDate: orderLines.contractDueDate,
-      buyPriceForeign: orderLines.buyPriceForeign,
-      buyCurrency: orderLines.buyCurrency,
     })
     .from(orderLines)
     .innerJoin(orders, eq(orderLines.orderId, orders.id))
@@ -333,8 +330,6 @@ export interface ShipmentWorklistRow {
   shipmentStatusText: string | null;
   shipmentEta: string | null;
   deliveredAt: string | null;
-  buyPriceForeign: string | null;
-  buyCurrency: string | null;
 }
 
 /**
@@ -368,8 +363,6 @@ export async function getShipmentWorklist(limit = 200): Promise<ShipmentWorklist
       shipmentStatusText: orderLines.shipmentStatusText,
       shipmentEta: orderLines.shipmentEta,
       deliveredAt: orderLines.deliveredAt,
-      buyPriceForeign: orderLines.buyPriceForeign,
-      buyCurrency: orderLines.buyCurrency,
     })
     .from(orderLines)
     .innerJoin(orders, eq(orderLines.orderId, orders.id))
@@ -892,7 +885,7 @@ export async function getPoWatchlist(): Promise<PoWatchEntry[]> {
     const recorded = await db
       .select({ poNumber: mailUpdates.poNumber, messageId: mailUpdates.messageId })
       .from(mailUpdates)
-      .where(gte(mailUpdates.createdAt, since));
+      .where(and(gte(mailUpdates.createdAt, since), ne(mailUpdates.kind, "buy_price")));
     for (const r of recorded) {
       const entry = byKey.get(poKey(r.poNumber));
       if (entry && !entry.recordedEmailIds.includes(r.messageId)) {

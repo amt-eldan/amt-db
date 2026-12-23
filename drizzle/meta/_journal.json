@@ -78,6 +78,13 @@
       "when": 1791827285947,
       "tag": "0010_resync_legacy_buy_price",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1798018990518,
+      "tag": "0011_purchase_prices",
+      "breakpoints": true
     }
   ]
 }

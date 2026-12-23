@@ -27,6 +27,7 @@ import type { LineRow } from "@/db/queries";
 import { CURRENCY_LABELS, CURRENCY_SYMBOLS, FOREIGN_CURRENCIES } from "@/lib/currency";
 import { formatDate } from "@/lib/format";
 import { comparePurchaseOrder, poPriceLabel, type ReferenceRates } from "@/lib/po-compare";
+import { isProvisionalPrice, priceDocLabel } from "@/lib/purchase-price";
 import { MANUAL_STATUSES } from "@/lib/status";
 
 const AUTO = "__auto__";
@@ -132,7 +133,14 @@ export function LineEditSheet({
               <p className="text-xs text-muted-foreground">
                 הומר משער {line.fxRate}
                 {line.fxRateDate && ` מתאריך ${formatDate(line.fxRateDate)}`}. עריכה ידנית כאן
-                עוצרת המרה אוטומטית עתידית.
+                עוצרת עדכון והמרה אוטומטיים; מחיקת הערך מחזירה אותם.
+              </p>
+            )}
+            {line?.priceDocType && (
+              <p className="text-xs text-muted-foreground">
+                לפי {priceDocLabel(line.priceDocType)}
+                {line.priceDocDate && ` מתאריך ${formatDate(line.priceDocDate)}`}
+                {isProvisionalPrice(line) && " · זמני עד לקבלת חשבונית"}
               </p>
             )}
           </Field>

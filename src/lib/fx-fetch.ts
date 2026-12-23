@@ -11,7 +11,7 @@
 
 import { and, desc, eq, lte } from "drizzle-orm";
 import { db } from "@/db";
-import { FOREIGN_CURRENCIES } from "./currency";
+import { COMMON_CURRENCIES } from "./currency";
 import { fxRates } from "@/db/schema";
 import {
   boiCurrentUrl,
@@ -173,7 +173,7 @@ function shiftDays(date: string, days: number): string {
 }
 
 /**
- * Keeps a recent rate for every purchase currency in the cache, for the monthly
+ * Keeps a recent rate for the common purchase currencies in the cache, for the monthly
  * screen's purchase-order comparison (getReferenceRates).
  *
  * Only a reference: nothing is converted or stored on a line with it. Refreshed
@@ -182,7 +182,7 @@ function shiftDays(date: string, days: number): string {
  * never throws.
  */
 export async function refreshReferenceRates(today: string = israelDate()): Promise<void> {
-  for (const currency of FOREIGN_CURRENCIES) {
+  for (const currency of COMMON_CURRENCIES) {
     try {
       const cached = await cachedRateOnOrBefore(today, currency);
       const ageDays = cached

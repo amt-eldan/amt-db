@@ -266,29 +266,6 @@ describe("writeBolMatches", () => {
     expect(allocatePendingCourierShipments).toHaveBeenCalledTimes(1);
   });
 
-  // A unit price belongs to one item; a match that covers the whole PO cannot say which.
-  it("does not write one unit price onto every line of a purchase order", async () => {
-    const onPo = (lineId: number) => ({
-      lineId,
-      orderNumber: `ORD-${lineId}`,
-      pn: `PN-${lineId}`,
-      sku: null,
-      poNumber: "4500012345",
-      supplier: "Acme",
-      bol: null,
-      isOpen: true,
-    });
-    candidates.push(onPo(41), onPo(42));
-    for (const id of [41, 42]) rows.set(id, line({ id }));
-    await writeBolMatches([
-      bolMatchInput.parse({ bol: "9860064911", poNumber: "4500012345", buyPriceUsd: 41.5 }),
-    ]);
-    expect(applyLineFields).toHaveBeenCalledTimes(2);
-    for (const call of applyLineFields.mock.calls) {
-      expect(call[1]).not.toHaveProperty("buyPriceForeign");
-    }
-  });
-
   it("reports a lineId-less match it could not resolve instead of guessing", async () => {
     const summary = await writeBolMatches([
       bolMatchInput.parse({ bol: "1Z999AA10123456784", pn: "NOT-HERE" }),
@@ -301,56 +278,26 @@ describe("writeBolMatches", () => {
   });
 });
 
-// A supplier's shipping confirmation often carries the handover date and the unit
-// price alongside the tracking number, so the email path records both rather than
-// waiting for the next status run.
-describe("a match that also carries a delivery and a price", () => {
-  it("records the delivery date and the dollar price", async () => {
+// Prices come from supplier documents, in a task of their own. All this path does
+// with one is convert what is already on the line once a delivery date is known.
+describe("a match that also carries a delivery", () => {
+  it("ignores a price the mail quotes", async () => {
     rows.set(42, line());
     await writeBolMatches([match({ deliveredAt: "2026-08-12", buyPriceUsd: 41.5 })]);
-    expect(writtenFields()).toMatchObject({
-      deliveredAt: "2026-08-12",
-      buyPriceForeign: "41.5",
-      buyCurrency: "USD",
-    });
+    expect(writtenFields()).toMatchObject({ deliveredAt: "2026-08-12" });
+    expect(writtenFields()).not.toHaveProperty("buyPriceForeign");
   });
 
-  // Our own purchase order is the better witness: once it priced the line, a
-  // dollar figure a shipping mail happened to quote does not replace it.
-  it("leaves a price that came from our purchase order alone", async () => {
-    rows.set(42, line({ poUnitCost: "12.5", buyPriceForeign: "12.5", buyCurrency: "EUR" }));
-    await writeBolMatches([match({ deliveredAt: "2026-08-12", buyPriceUsd: 41.5 })]);
-    expect(writtenFields()).not.toHaveProperty("buyPriceForeign");
+  it("converts the line's own price through the one shared helper", async () => {
+    rows.set(42, line({ buyPriceForeign: "12.5", buyCurrency: "EUR" }));
+    convertBuyPriceToIls.mockResolvedValue({ buyPrice: "50.63", fxRate: "4.05" });
+    await writeBolMatches([match({ deliveredAt: "2026-08-12" })]);
     expect(convertBuyPriceToIls).toHaveBeenCalledWith(
       expect.objectContaining({ id: 42 }),
       "12.5",
       "EUR",
       "2026-08-12",
     );
-  });
-
-  it("converts through the one shared helper, with the delivery date it was given", async () => {
-    rows.set(42, line());
-    convertBuyPriceToIls.mockResolvedValue({
-      buyPrice: "154.42",
-      fxRate: "3.721",
-      fxRateDate: "2026-08-12",
-      fxRateSource: "boi",
-    });
-    await writeBolMatches([match({ deliveredAt: "2026-08-12", buyPriceUsd: 41.5 })]);
-    expect(convertBuyPriceToIls).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 42 }),
-      "41.5",
-      "USD",
-      "2026-08-12",
-    );
-    expect(writtenFields()).toMatchObject({ buyPrice: "154.42", fxRate: "3.721" });
-  });
-
-  it("a match carrying neither leaves both alone", async () => {
-    rows.set(42, line());
-    await writeBolMatches([match()]);
-    expect(writtenFields()).not.toHaveProperty("deliveredAt");
-    expect(writtenFields()).not.toHaveProperty("buyPriceForeign");
+    expect(writtenFields()).toMatchObject({ buyPrice: "50.63", fxRate: "4.05" });
   });
 });

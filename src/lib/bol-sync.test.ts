@@ -27,8 +27,6 @@ function worklistLine(over: Partial<BolWorklistRow> = {}): BolWorklistRow {
     poNumber: "4501234567",
     supplier: "DigiKey",
     contractDueDate: null,
-    buyPriceForeign: null,
-    buyCurrency: null,
     ...over,
   };
 }

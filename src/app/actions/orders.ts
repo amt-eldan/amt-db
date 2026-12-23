@@ -9,6 +9,9 @@ import { allocatePendingCourierShipments } from "@/lib/courier-allocate";
 import { staleConversionFields } from "@/lib/currency";
 import { convertBuyPriceToIls } from "@/lib/fx-apply";
 import { applyLineFields } from "@/lib/line-fields";
+import { poKey } from "@/lib/mail-updates";
+import { parseNumeric } from "@/lib/numeric";
+import { refreshPurchasePrices } from "@/lib/purchase-price-write";
 import { requireSession } from "@/lib/require-session";
 import { MANUAL_STATUSES } from "@/lib/status";
 import {
@@ -187,6 +190,19 @@ export async function updateLineFields(input: unknown): Promise<ActionResult> {
   // did not say (the only currency there used to be), and none once it is cleared.
   toWrite.buyCurrency = fields.buyPriceForeign ? (fields.buyCurrency ?? "USD") : null;
 
+  // Typing a foreign price, or a shipping cost, takes ownership of it: the nightly
+  // price update leaves it alone from now on. Clearing it hands it back.
+  const foreignChanged =
+    parseNumeric(fields.buyPriceForeign) !== parseNumeric(existing.buyPriceForeign) ||
+    toWrite.buyCurrency !== (existing.buyPriceForeign ? (existing.buyCurrency ?? "USD") : null);
+  if (foreignChanged) toWrite.buyForeignSource = fields.buyPriceForeign ? "manual" : null;
+  const shippingChanged =
+    parseNumeric(fields.shippingCost) !== parseNumeric(existing.shippingCost);
+  if (shippingChanged) toWrite.shippingCostSource = null;
+  // Another purchase order means another set of documents.
+  const poChanged = poKey(fields.poNumber) !== poKey(existing.poNumber);
+  if (poChanged) Object.assign(toWrite, { priceDocType: null, priceDocDate: null });
+
   // A new foreign amount or currency — or none at all — makes the conversion
   // beside it stale. When the shekel figure was the app's conversion it is undone,
   // and redone from the new price (now if the line has a delivery date, else by
@@ -219,6 +235,11 @@ export async function updateLineFields(input: unknown): Promise<ActionResult> {
     String(fields.bol ?? "") !== String(existing.bol ?? "") ||
     String(fields.poNumber ?? "") !== String(existing.poNumber ?? "");
   if (keyChanged) await allocatePendingCourierShipments();
+  // The documents already read may have an answer for this line now — a manual price
+  // was cleared, or the line joined a purchase order whose invoice is in.
+  if (fields.poNumber && (typedShekels || foreignChanged || shippingChanged || poChanged)) {
+    await refreshPurchasePrices([fields.poNumber]);
+  }
   revalidateLinePages();
   return { ok: true, message: "השורה עודכנה" };
 }
