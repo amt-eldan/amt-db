@@ -24,8 +24,9 @@
 
 /**
  * What kind of component a charge is. Only `vat` and `discount` change any
- * arithmetic (VAT is reported separately, a discount is expected to be negative);
- * the rest exist so the reviewer can read the breakdown at a glance.
+ * arithmetic (VAT never reaches an order line — see `shipmentCost` — and a discount
+ * is expected to be negative); the rest exist so the reviewer can read the
+ * breakdown at a glance.
  */
 export type CourierChargeKind = "service" | "tax" | "fee" | "vat" | "discount" | "other";
 
@@ -94,6 +95,10 @@ export interface CourierLineOption {
   shippingCost: string | null;
   orderDate: string | null;
   isOpen: boolean;
+  /** What the goods are worth — the key a shared shipment's cost is split by. */
+  qty?: string | null;
+  unitPrice?: string | null;
+  buyPrice?: string | null;
 }
 
 export interface CourierAllocationDraft {
@@ -246,6 +251,63 @@ export function splitAmount(total: number, parts: number): string[] {
   });
 }
 
+/**
+ * Split an amount in proportion to `weights`, to the agora: the parts always add
+ * back up to the whole. Works for negative amounts (a discount) too. Weights that
+ * say nothing (none, or all zero) fall back to an equal split.
+ */
+export function splitByWeight(total: number, weights: number[]): string[] {
+  const sum = weights.reduce((a, b) => a + b, 0);
+  if (!(sum > 0) || weights.some((w) => w < 0)) return splitAmount(total, weights.length);
+  const cents = Math.round(total * 100);
+  const sign = cents < 0 ? -1 : 1;
+  const raw = weights.map((w) => (Math.abs(cents) * w) / sum);
+  const parts = raw.map((r) => Math.floor(r));
+  let left = Math.abs(cents) - parts.reduce((a, b) => a + b, 0);
+  const order = raw
+    .map((r, i) => ({ i, frac: r - Math.floor(r) }))
+    .sort((a, b) => b.frac - a.frac || a.i - b.i);
+  for (const { i } of order) {
+    if (left <= 0) break;
+    parts[i]++;
+    left--;
+  }
+  return parts.map((p) => ((p === 0 ? 0 : sign * p) / 100).toFixed(2));
+}
+
+/**
+ * The value each line carries in a shared shipment: quantity × purchase price, or
+ * quantity × sale price when any of the lines has no purchase price yet. One basis
+ * for all of them — weighing one line by what it cost and its neighbour by what it
+ * sells for would favour whichever happened to be priced. When neither is known for
+ * every line, all weigh the same.
+ */
+export function valueWeights(lines: CourierLineOption[]): number[] {
+  for (const key of ["buyPrice", "unitPrice"] as const) {
+    const values = lines.map((l) => {
+      const qty = toNumber(l.qty);
+      const price = toNumber(l[key]);
+      return qty === null || price === null ? 0 : qty * price;
+    });
+    if (values.every((v) => v > 0)) return values;
+  }
+  return lines.map(() => 1);
+}
+
+const VAT_FIRST = /^\s*(?:(?:import|original)\s+)?(?:מע(?:["'״׳”“]|'')*מ|v\.?a\.?t\b)/i;
+const VAT_ANYWHERE = /מע(?:["'״׳”“]|'')*מ|\bv\.?a\.?t\b/i;
+
+/**
+ * Is this component VAT — either the VAT on the courier's own service, or the
+ * import VAT it paid customs for us? The extraction may tag the second kind `tax`
+ * (`מע"מ מהצהרת יבוא`), so the printed label counts as well as the tag. A fee or
+ * service that merely mentions VAT ("דמי טיפול בתשלום מע"מ") is a real cost.
+ */
+export function isVatCharge(charge: CourierCharge): boolean {
+  if (charge.kind === "vat" || VAT_FIRST.test(charge.label)) return true;
+  return (charge.kind === "tax" || charge.kind === "other") && VAT_ANYWHERE.test(charge.label);
+}
+
 /** How the itemized charges add up. Null sums mean "the document did not say". */
 export interface ChargeTotals {
   /** Sum of the components that carry an amount, or null when none do. */
@@ -279,7 +341,7 @@ export function chargeTotals(shipment: CourierShipment, tolerance = 0): ChargeTo
       continue;
     }
     amounts.push(amount);
-    if (charge.kind === "vat") vatAmounts.push(amount);
+    if (isVatCharge(charge)) vatAmounts.push(amount);
   }
 
   const sum = amounts.length === 0 ? null : sumMoney(amounts);
@@ -309,16 +371,37 @@ export function shipmentTotal(shipment: CourierShipment): number | null {
 }
 
 /**
+ * What this shipment costs *us*: everything the courier billed for it except VAT,
+ * which is reclaimed in full and so is no part of the profit. This is the figure
+ * that reaches an order line; `shipmentTotal` stays the figure on the document.
+ *
+ * A total that already equals the components without the VAT was printed before VAT,
+ * and nothing is taken off it a second time. With no breakdown there is no VAT to
+ * see, and the total stands.
+ */
+export function shipmentCost(shipment: CourierShipment): number | null {
+  const total = shipmentTotal(shipment);
+  if (total === null) return null;
+  const { sum, vat } = chargeTotals(shipment);
+  if (vat === 0 || sum === null) return total;
+  const net = sumMoney([sum, -vat]);
+  const toNet = Math.abs(sumMoney([total, -net]));
+  const toGross = Math.abs(sumMoney([total, -sum]));
+  if (net !== 0 && toNet < toGross && toNet <= chargeTolerance(shipment.charges)) return total;
+  return sumMoney([total, -vat]);
+}
+
+/**
  * Split a breakdown the same way its total is split, so every part keeps a
  * breakdown that explains its own amount rather than repeating the whole bill.
  * A component with no amount stays without one.
  */
-function splitCharges(charges: CourierCharge[], parts: number): CourierCharge[][] {
+function splitCharges(charges: CourierCharge[], weights: number[]): CourierCharge[][] {
   const perCharge = charges.map((charge) => {
     const amount = toNumber(charge.amount);
-    return amount === null ? null : splitAmount(amount, parts);
+    return amount === null ? null : splitByWeight(amount, weights);
   });
-  return Array.from({ length: parts }, (_, i) =>
+  return weights.map((_, i) =>
     charges.map((charge, j) => {
       const split = perCharge[j];
       return split ? { ...charge, amount: split[i] } : { ...charge };
@@ -363,7 +446,7 @@ function resolveBySupplier(
  * by the quoted PO/order number, and only then — when the document gave us no
  * asmachta at all — by supplier and date window. A shipment that covers several
  * lines (one BOL, several items) becomes one row per line with the cost split
- * between them; a shipment that matches nothing is returned untouched for the
+ * between them by the value of the goods; a shipment that matches nothing is returned untouched for the
  * reviewer to place.
  *
  * A shipment that already carries a lineId is passed through — re-running the
@@ -437,8 +520,9 @@ export function matchShipmentsToLines(
     }
 
     const amount = shipmentTotal(shipment);
-    const parts = amount === null ? null : splitAmount(amount, matches.length);
-    const chargeParts = splitCharges(shipment.charges, matches.length);
+    const weights = valueWeights(matches);
+    const parts = amount === null ? null : splitByWeight(amount, weights);
+    const chargeParts = splitCharges(shipment.charges, weights);
     matches.forEach((line, i) => {
       result.push({
         ...shipment,
@@ -458,7 +542,9 @@ export function matchShipmentsToLines(
  * or no amount are dropped (they are not costs anyone can attribute), and two
  * shipments on the same line become one allocation — the table stores one row per
  * (invoice, line) so that a line's shipping cost is always the sum of its
- * allocations.
+ * allocations. The amount is the cost without VAT (`shipmentCost`). A shipment that
+ * was billed VAT only allocates 0.00: the line did get its courier invoice, and it
+ * cost nothing.
  *
  * Shipments still tagged `supplier` are dropped too, and this is the load-bearing
  * guarantee behind the whole guessing key: an unaccepted guess cannot become a
@@ -469,7 +555,7 @@ export function matchShipmentsToLines(
 export function allocationsFromShipments(shipments: CourierShipment[]): CourierAllocationDraft[] {
   const byLine = new Map<number, { amounts: number[]; bols: string[]; notes: string[] }>();
   for (const shipment of shipments) {
-    const amount = shipmentTotal(shipment);
+    const amount = shipmentCost(shipment);
     if (shipment.lineId === null || amount === null) continue;
     if (isLowConfidence(shipment.matchedBy)) continue;
     const entry = byLine.get(shipment.lineId) ?? { amounts: [], bols: [], notes: [] };
@@ -496,7 +582,10 @@ export interface AllocationTotals {
   unmatched: number;
   /** Lines that will get a shipping cost. */
   lines: number;
-  /** allocated − invoice total, or null when the invoice has no total. */
+  /**
+   * What the placed shipments were billed, VAT included, − invoice total; null when
+   * the invoice has no total. Compared with VAT because the invoice total has it.
+   */
   difference: number | null;
   /** VAT the itemized breakdowns account for, across every shipment. */
   vat: number;
@@ -517,13 +606,18 @@ export function allocationTotals(
 ): AllocationTotals {
   const allocations = allocationsFromShipments(shipments);
   const allocated = sumMoney(allocations.map((a) => Number(a.amount)));
+  const billed = sumMoney(
+    shipments
+      .filter((s) => s.lineId !== null && !isLowConfidence(s.matchedBy))
+      .map((s) => shipmentTotal(s) ?? 0),
+  );
   const total = toNumber(invoiceAmount);
   const breakdowns = shipments.map((s) => chargeTotals(s, chargeTolerance(s.charges)));
   return {
     allocated,
     unmatched: shipments.filter((s) => s.lineId === null).length,
     lines: allocations.length,
-    difference: total === null ? null : sumMoney([allocated, -total]),
+    difference: total === null ? null : sumMoney([billed, -total]),
     vat: sumMoney(breakdowns.map((b) => b.vat)),
     unreconciled: breakdowns.filter((b) => b.difference !== null && b.difference !== 0).length,
     pendingGuesses: shipments.filter(
@@ -590,4 +684,63 @@ export function placeUnplacedShipments(
     }
   }
   return { shipments: out, placed };
+}
+
+/**
+ * Re-splits, by value, the shipments an earlier version split equally — the stored
+ * record of an approved invoice brought to today's rule.
+ *
+ * Only what the matcher did by itself is redone: several rows of one waybill, all
+ * placed by the same identifying key, whose amounts are still the equal split it
+ * wrote. A row a person placed or whose amount they changed is their decision, and
+ * a group naming a line that no longer exists is left alone.
+ */
+export function resplitByValue(
+  shipments: CourierShipment[],
+  lines: CourierLineOption[],
+): CourierShipment[] {
+  const byId = new Map(lines.map((l) => [l.lineId, l]));
+  const groups = new Map<string, number[]>();
+  shipments.forEach((s, i) => {
+    const bol = normalizeTracking(s.bol);
+    if (!bol || s.lineId === null) return;
+    groups.set(bol, [...(groups.get(bol) ?? []), i]);
+  });
+
+  const out = [...shipments];
+  for (const indexes of groups.values()) {
+    const rows = indexes.map((i) => shipments[i]);
+    const [first] = rows;
+    if (rows.length < 2) continue;
+    const automatic = ["bol", "po", "order"].includes(first.matchedBy ?? "");
+    if (!automatic || rows.some((r) => r.matchedBy !== first.matchedBy)) continue;
+    if (new Set(rows.map((r) => r.lineId)).size !== rows.length) continue;
+    const targets = rows.map((r) => byId.get(r.lineId!));
+    if (targets.some((t) => t === undefined)) continue;
+    const sameLabels = rows.every(
+      (r) =>
+        r.charges.length === first.charges.length &&
+        r.charges.every((c, j) => c.label === first.charges[j].label),
+    );
+    const amounts = rows.map((r) => toNumber(r.amount));
+    if (!sameLabels || amounts.some((a) => a === null)) continue;
+    const total = sumMoney(amounts as number[]);
+    const equal = splitAmount(total, rows.length).map(Number).sort((a, b) => a - b);
+    const actual = [...(amounts as number[])].sort((a, b) => a - b);
+    if (equal.some((v, i) => Math.abs(v - actual[i]) >= 0.005)) continue;
+
+    const weights = valueWeights(targets as CourierLineOption[]);
+    const parts = splitByWeight(total, weights);
+    const merged = first.charges.map((charge, j) => {
+      const values = rows.map((r) => toNumber(r.charges[j].amount));
+      return values.some((v) => v === null)
+        ? { ...charge, amount: null }
+        : { ...charge, amount: sumMoney(values as number[]).toFixed(2) };
+    });
+    const chargeParts = splitCharges(merged, weights);
+    indexes.forEach((i, k) => {
+      out[i] = { ...shipments[i], amount: parts[k], charges: chargeParts[k] };
+    });
+  }
+  return out;
 }

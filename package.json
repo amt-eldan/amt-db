@@ -13,7 +13,8 @@
     "db:migrate": "tsx scripts/migrate.ts",
     "db:seed": "tsx scripts/seed.ts",
     "import:xlsx": "tsx scripts/import-xlsx.ts",
-    "fx:backfill": "tsx scripts/backfill-fx.ts"
+    "fx:backfill": "tsx scripts/backfill-fx.ts",
+    "courier:recompute": "tsx scripts/recompute-courier-costs.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^0.115.0",

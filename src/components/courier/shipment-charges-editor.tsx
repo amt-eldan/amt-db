@@ -66,8 +66,8 @@ export function ChargeSummary({ shipment }: { shipment: CourierShipment }) {
  * a shipment whose total was never printed gets it from these rows (see
  * `shipmentTotal`).
  *
- * Nothing here is allocated on its own — the money that reaches an order line is
- * still the shipment's total. What these rows buy is an answer to "why 531.78?".
+ * What reaches an order line is the shipment's total without its VAT rows
+ * (`shipmentCost`), so marking a row as VAT here takes it out of the cost.
  */
 export function ShipmentChargesEditor({
   shipment,

@@ -720,6 +720,10 @@ export async function getCourierLineOptions(): Promise<CourierLineOption[]> {
       shippingCost: orderLines.shippingCost,
       orderDate: orders.orderDate,
       isOpen: orderLines.isOpen,
+      // What a shared shipment's cost is split by — see valueWeights.
+      qty: orderLines.qty,
+      unitPrice: orderLines.unitPrice,
+      buyPrice: orderLines.buyPrice,
     })
     .from(orderLines)
     .innerJoin(orders, eq(orderLines.orderId, orders.id))

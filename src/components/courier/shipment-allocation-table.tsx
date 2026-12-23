@@ -17,6 +17,8 @@ import {
   acceptGuess,
   allocationTotals,
   isLowConfidence,
+  shipmentCost,
+  shipmentTotal,
   type CourierLineOption,
 } from "@/lib/courier-match";
 import { formatILS } from "@/lib/format";
@@ -136,7 +138,7 @@ export function ShipmentAllocationTable({
     <div className="flex flex-col gap-2">
       <div className="flex flex-wrap items-center gap-2 text-xs">
         <Badge variant="secondary" className="font-normal">
-          משויך: <bdi dir="ltr" className="font-medium">{formatILS(totals.allocated)}</bdi>
+          עלות לרווח, ללא מע&quot;מ: <bdi dir="ltr" className="font-medium">{formatILS(totals.allocated)}</bdi>
         </Badge>
         <Badge variant="secondary" className="font-normal">
           שורות שיקבלו עלות משלוח: {totals.lines}
@@ -168,8 +170,7 @@ export function ShipmentAllocationTable({
         {totals.difference !== null && Math.abs(totals.difference) >= 0.01 && (
           <span className="flex items-center gap-1 text-amber-600">
             <TriangleAlert className="size-3.5 shrink-0" />
-            הפרש מסכום החשבונית: <bdi dir="ltr">{formatILS(totals.difference)}</bdi> (ייתכן שההפרש
-            הוא מע&quot;מ)
+            הפרש מסכום החשבונית: <bdi dir="ltr">{formatILS(totals.difference)}</bdi>
           </span>
         )}
       </div>
@@ -269,6 +270,11 @@ export function ShipmentAllocationTable({
                         <ChargeSummary shipment={shipment} />
                       )}
                     </button>
+                    {shipmentCost(shipment) !== shipmentTotal(shipment) && (
+                      <p className="mt-1 text-[11px] font-medium">
+                        לרווח: <bdi dir="ltr">{formatILS(shipmentCost(shipment))}</bdi>
+                      </p>
+                    )}
                   </TableCell>
                   <TableCell>
                     <LinePicker
