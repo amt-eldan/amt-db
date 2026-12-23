@@ -140,8 +140,8 @@ export type SupplierInvoiceInput = z.infer<typeof supplierInvoiceInput>;
  * this breakdown and we used to throw it away, keeping only the total — so a
  * shipping cost of 531.78 arrived with nothing to explain it.
  *
- * Informational: the money that reaches an order line is still the shipment's
- * `amount`. These rows are what makes that amount readable.
+ * They also decide what reaches an order line: the shipment's `amount` without its
+ * VAT rows (`shipmentCost` in lib/courier-match).
  */
 export const courierChargeInput = z.object({
   label: z.string().trim().min(1, "תיאור החיוב חובה").max(200),

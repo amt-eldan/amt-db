@@ -6,14 +6,19 @@ import {
   chargeTolerance,
   chargeTotals,
   isLowConfidence,
+  isVatCharge,
   matchShipmentsToLines,
   normalizeSupplier,
   normalizeTracking,
   placeUnplacedShipments,
+  resplitByValue,
+  shipmentCost,
   shipmentTotal,
   splitAmount,
+  splitByWeight,
   suppliersMatch,
   SUPPLIER_WINDOW_DAYS,
+  valueWeights,
   type CourierCharge,
   type CourierChargeKind,
   type CourierLineOption,
@@ -277,7 +282,9 @@ describe("allocationTotals", () => {
       ],
       "892.86",
     );
-    expect(totals.vat).toBe(67.86);
+    // Import VAT counts although the extraction tagged it `tax`: 378 + 12.78 + 55.08.
+    expect(totals.vat).toBe(445.86);
+    expect(totals.allocated).toBe(447);
     expect(totals.unreconciled).toBe(0);
     expect(totals.difference).toBe(0);
   });
@@ -298,7 +305,7 @@ describe("chargeTotals", () => {
   it("adds the itemized charges up and names the VAT among them", () => {
     const totals = chargeTotals(shipment({ amount: "531.78", charges: DHL_CHARGES }));
     expect(totals.sum).toBe(531.78);
-    expect(totals.vat).toBe(12.78);
+    expect(totals.vat).toBe(390.78);
     expect(totals.difference).toBe(0);
     expect(totals.missing).toBe(0);
   });
@@ -362,7 +369,7 @@ describe("shipmentTotal", () => {
 
   it("allocates a shipment that has only a breakdown", () => {
     const rows = allocationsFromShipments([shipment({ lineId: 3, charges: DHL_CHARGES })]);
-    expect(rows).toEqual([{ lineId: 3, amount: "531.78", bol: null, description: null }]);
+    expect(rows).toEqual([{ lineId: 3, amount: "141.00", bol: null, description: null }]);
   });
 });
 
@@ -703,5 +710,124 @@ describe("matchShipmentsToLines — purchase-order spellings", () => {
       [line],
     );
     expect(placed).toMatchObject({ lineId: 1, matchedBy: "po" });
+  });
+});
+
+describe("shipmentCost — the courier's bill without VAT", () => {
+  it("DHL 7032380: import VAT and VAT on the service both come off", () => {
+    const s = shipment({
+      amount: "483.78",
+      charges: [
+        charge("שירות שחרור ממכס", 71, "service"),
+        charge('מע"מ מהצהרת יבוא', 330, "tax"),
+        charge("אגרת מחשב למכס", 21, "fee"),
+        charge("אגרת ביטחון למכס", 49, "fee"),
+        charge('מע"מ', 12.78, "vat"),
+      ],
+    });
+    expect(shipmentCost(s)).toBe(141);
+    expect(shipmentTotal(s)).toBe(483.78); // the document's figure is untouched
+  });
+
+  it("UPS 1082667: free shipping from the supplier still leaves clearance to pay", () => {
+    const s = shipment({
+      amount: "351.14",
+      charges: [
+        charge("אגרת מחשב / בטחון", 21, "fee"),
+        charge('מע"מ למכס יבוא', 126, "tax"),
+        charge("עמלת שחרור", 149, "service"),
+        charge("דמי טיפול / תשלום מיסים (ערך נמוך)", 16, "fee"),
+        charge("דמי ניטול ואחסנה מסוף בלדרות", 8, "fee"),
+        charge('מע"מ 18%', 31.14, "vat"),
+      ],
+    });
+    expect(shipmentCost(s)).toBe(194);
+  });
+
+  it("an invoice that is VAT only costs nothing, and still reaches the line", () => {
+    const s = shipment({ lineId: 1, amount: "529", charges: [charge('מע"מ למכס יבוא', 529, "tax")] });
+    expect(allocationsFromShipments([s])).toMatchObject([{ lineId: 1, amount: "0.00" }]);
+  });
+
+  it("keeps freight the breakdown does not itemize", () => {
+    const s = shipment({ amount: "1454.86", charges: [charge("FUEL SURCHARGE", 475.94, "service")] });
+    expect(shipmentCost(s)).toBe(1454.86);
+  });
+
+  it("does not take VAT off a total printed before VAT", () => {
+    const s = shipment({ amount: "100", charges: [charge("שירות", 100, "service"), charge('מע"מ', 18, "vat")] });
+    expect(shipmentCost(s)).toBe(100);
+  });
+
+  it("tells VAT from customs duty and from a fee that mentions VAT", () => {
+    expect(isVatCharge(charge("מע״מ למכס", 1, "tax"))).toBe(true);
+    expect(isVatCharge(charge("Original VAT", 1, "tax"))).toBe(true);
+    expect(isVatCharge(charge("VAT at 18.00 %", 1, "other"))).toBe(true);
+    expect(isVatCharge(charge("Original Duty", 1, "tax"))).toBe(false);
+    expect(isVatCharge(charge("מס קנייה", 1, "tax"))).toBe(false);
+    expect(isVatCharge(charge('דמי טיפול בתשלום מע"מ', 1, "fee"))).toBe(false);
+  });
+});
+
+describe("splitting one waybill by the value of the goods", () => {
+  const BOL = "6071653604";
+  const priced = [
+    line({ lineId: 1, bol: BOL, qty: "4000", unitPrice: "0.12", buyPrice: "0.06" }), // 240
+    line({ lineId: 2, bol: BOL, qty: "15", unitPrice: "520", buyPrice: "400" }), // 6000
+    line({ lineId: 3, bol: BOL, qty: "500", unitPrice: "1.4", buyPrice: "1.2" }), // 600
+  ];
+  const dhl = shipment({
+    bol: BOL,
+    amount: "1845.78",
+    charges: [
+      charge('מע"מ מהצהרת יבוא', 1671, "tax"),
+      charge("אגרת מחשב למכס", 42, "fee"),
+      charge("אגרת ביטחון למכס", 49, "fee"),
+      charge("שירות שחרור ממכס", 71, "service"),
+      charge('מע"מ', 12.78, "vat"),
+    ],
+  });
+  const total = (rows: { amount: string | null }[]) =>
+    rows.reduce((a, r) => a + Math.round(Number(r.amount) * 100), 0) / 100;
+
+  it("gives the expensive goods the larger share, and the whole adds up", () => {
+    const rows = matchShipmentsToLines([dhl], priced);
+    expect(total(rows)).toBe(1845.78);
+    const paid = allocationsFromShipments(rows);
+    expect(Math.abs(total(paid) - 162)).toBeLessThanOrEqual(0.03);
+    expect(Number(paid[1].amount)).toBeGreaterThan(140);
+    expect(Number(paid[0].amount)).toBeLessThan(6);
+  });
+
+  it("uses sale value for every line when one has no purchase price", () => {
+    const lines = [priced[0], { ...priced[1], buyPrice: null }];
+    expect(valueWeights(lines)).toEqual([480, 7800]);
+  });
+
+  it("falls back to equal shares when no value is known", () => {
+    expect(valueWeights([line({ lineId: 1 }), line({ lineId: 2 })])).toEqual([1, 1]);
+  });
+
+  it("splitByWeight loses nothing, discounts included", () => {
+    expect(splitByWeight(-10, [1, 1, 1]).reduce((a, v) => a + Number(v), 0)).toBeCloseTo(-10, 9);
+    expect(splitByWeight(0.01, [5, 1])).toEqual(["0.01", "0.00"]);
+  });
+
+  it("re-splits an old equal split, and gives the same answer as a new upload", () => {
+    const equal = matchShipmentsToLines([dhl], priced.map((l) => ({ ...l, qty: null })));
+    expect(equal.map((r) => r.amount)).toEqual(["615.26", "615.26", "615.26"]);
+    const fixed = resplitByValue(equal, priced);
+    const fresh = matchShipmentsToLines([dhl], priced);
+    expect(fixed.map((r) => r.amount)).toEqual(fresh.map((r) => r.amount));
+    expect(allocationsFromShipments(fixed)).toEqual(allocationsFromShipments(fresh));
+    expect(resplitByValue(fixed, priced)).toEqual(fixed); // running twice changes nothing
+  });
+
+  it("leaves alone what a person placed or changed", () => {
+    const equal = matchShipmentsToLines([dhl], priced.map((l) => ({ ...l, qty: null })));
+    const manual = equal.map((r) => ({ ...r, matchedBy: "manual" as const }));
+    expect(resplitByValue(manual, priced)).toEqual(manual);
+    const edited = equal.map((r, i) => (i === 0 ? { ...r, amount: "100.00" } : r));
+    expect(resplitByValue(edited, priced)).toEqual(edited);
   });
 });
