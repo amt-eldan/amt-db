@@ -97,7 +97,16 @@ export async function writePurchaseOrderCosts(input: PoApplyInput): Promise<PoWr
       fields.qty = String(match.qty);
     }
 
-    if (input.currency === "ILS") {
+    // An invoice, pro-forma or order confirmation already priced the line, and each
+    // of them outranks our own order. The order's figures are still recorded above.
+    const pricedByBetterDocument =
+      Boolean(target.priceDocType) &&
+      target.priceDocType !== "purchase_order" &&
+      (target.buyPrice !== null || target.buyPriceForeign !== null);
+
+    if (pricedByBetterDocument) {
+      // nothing to set
+    } else if (input.currency === "ILS") {
       // Already in shekels: nothing to convert, and no rate to record. The stale
       // rate from any earlier conversion is cleared rather than left sitting next
       // to a number it did not produce — unless a person typed the shekel figure,
@@ -114,13 +123,18 @@ export async function writePurchaseOrderCosts(input: PoApplyInput): Promise<PoWr
       // is not this order's: it stays, and po_unit_cost above is what the monthly
       // comparison holds it against, so a disagreement shows instead of being
       // written over.
-      const documentSetsForeign = foreignPriceFromPo(target);
+      const documentSetsForeign =
+        foreignPriceFromPo(target) || target.buyForeignSource === "document";
       if (documentSetsForeign) {
         // A shekel figure converted from a different amount or currency is cleared
         // with its rate, so the conversion below starts from this price.
         Object.assign(
           fields,
-          { buyPriceForeign: unitCost, buyCurrency: input.currency },
+          {
+            buyPriceForeign: unitCost,
+            buyCurrency: input.currency,
+            buyForeignSource: "document",
+          },
           staleConversionFields(target, unitCost, input.currency),
         );
       }

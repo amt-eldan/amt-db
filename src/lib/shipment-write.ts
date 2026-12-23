@@ -1,7 +1,7 @@
 /**
  * Writes shipment status updates onto lines that already hold a bill of lading,
- * and converts a dollar purchase price the moment a delivery date makes a rate
- * available.
+ * and converts a foreign purchase price already on the line the moment a delivery
+ * date makes a rate available. It never takes a price from the report itself.
  *
  * The twin of writeBolMatches, and separate from it on purpose. That function
  * answers "here is a tracking number for a line that had none", and its central
@@ -38,7 +38,6 @@ import { inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { orderLines, type OrderLine } from "@/db/schema";
-import { agentBuyPrice } from "./currency";
 import { convertBuyPriceToIls } from "./fx-apply";
 import { applyLineFields } from "./line-fields";
 import { normalizeCarrierStatus } from "./shipment-status";
@@ -172,15 +171,12 @@ async function buildShipmentFields(
   // A delivery reported without one simply has no delivered_at until it gets one.
   if (update.deliveredAt) fields.deliveredAt = update.deliveredAt;
 
-  const price = agentBuyPrice(line, update.buyPriceUsd);
-  Object.assign(fields, price.fields);
-
   Object.assign(
     fields,
     await convertBuyPriceToIls(
       line,
-      price.amount,
-      price.currency,
+      line.buyPriceForeign,
+      line.buyCurrency,
       update.deliveredAt ?? line.deliveredAt,
     ),
   );

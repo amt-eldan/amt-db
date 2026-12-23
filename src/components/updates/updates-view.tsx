@@ -13,6 +13,7 @@ import { Switch } from "@/components/ui/switch";
 import type { MailUpdateRow } from "@/db/queries";
 import { formatDate } from "@/lib/format";
 import {
+  emptyMailUpdateCounts,
   gmailLink,
   isMailUpdateKind,
   MAIL_UPDATE_KINDS,
@@ -28,6 +29,7 @@ const KIND_STYLES: Record<MailUpdateKind, string> = {
   bol: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
   delay: "bg-red-500/15 text-red-700 dark:text-red-400",
   payment_request: "bg-amber-500/15 text-amber-700 dark:text-amber-500",
+  buy_price: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
 };
 
 /**
@@ -54,7 +56,7 @@ export function UpdatesView({
 
   const open = useMemo(() => updates.filter((u) => u.handledAt === null), [updates]);
   const counts = useMemo(() => {
-    const c: Record<KindFilter, number> = { all: open.length, bol: 0, delay: 0, payment_request: 0 };
+    const c: Record<KindFilter, number> = { all: open.length, ...emptyMailUpdateCounts() };
     for (const u of open) if (isMailUpdateKind(u.kind)) c[u.kind]++;
     return c;
   }, [open]);
@@ -98,7 +100,8 @@ export function UpdatesView({
         <div>
           <h1 className="text-2xl font-bold">עדכונים מהמייל</h1>
           <p className="text-xs text-muted-foreground">
-            מה שהספקים כתבו על הזמנות הרכש — שטרי מטען, עיכובים באספקה ובקשות לתשלום. נקרא מתיבת
+            מה שהספקים כתבו על הזמנות הרכש — שטרי מטען, עיכובים באספקה, בקשות
+            לתשלום ומחירי קנייה שצריך לבדוק. נקרא מתיבת
             ההזמנות על ידי המשימה המתוזמנת ונשאר כאן עד שמסמנים &quot;טופל&quot;.
           </p>
         </div>

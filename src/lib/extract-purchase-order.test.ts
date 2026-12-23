@@ -47,8 +47,8 @@ describe("normalizePoCurrency", () => {
 
   // Guessing a currency turns a cost into a different number entirely.
   it("is null for anything else, including nothing", () => {
-    expect(normalizePoCurrency("JPY")).toBeNull();
-    expect(normalizePoCurrency("CHF")).toBeNull();
+    expect(normalizePoCurrency("CNY")).toBeNull();
+    expect(normalizePoCurrency("RUB")).toBeNull();
     expect(normalizePoCurrency("")).toBeNull();
     expect(normalizePoCurrency(null)).toBeNull();
   });
@@ -110,11 +110,11 @@ describe("normalizeExtractedPurchaseOrder", () => {
 
   it("warns about a currency it cannot read, and stores none", () => {
     const { order, warnings } = normalizeExtractedPurchaseOrder(
-      raw({ documentCurrency: "CHF" }),
+      raw({ documentCurrency: "CNY" }),
       today,
     );
     expect(order.currency).toBeNull();
-    expect(hasWarning(warnings, "אינו דולר, יורו")).toBe(true);
+    expect(hasWarning(warnings, "בלי שער יציג")).toBe(true);
   });
 
   it("keeps a euro purchase order's lines and currency", () => {

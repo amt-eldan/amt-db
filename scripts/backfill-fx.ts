@@ -26,7 +26,7 @@
 import { config } from "dotenv";
 config({ path: [".env.local", ".env"] });
 
-import { and, isNotNull, sql } from "drizzle-orm";
+import { and, isNotNull, isNull, sql } from "drizzle-orm";
 import { neonConfig, Pool } from "@neondatabase/serverless";
 import { drizzle } from "drizzle-orm/neon-serverless";
 import ws from "ws";
@@ -54,7 +54,14 @@ async function main() {
     const candidates = await db
       .select()
       .from(orderLines)
-      .where(and(isNotNull(orderLines.buyPriceForeign), isNotNull(orderLines.deliveredAt)))
+      .where(
+        and(
+          isNotNull(orderLines.buyPriceForeign),
+          isNotNull(orderLines.deliveredAt),
+          // Dated by its supplier document, not by the delivery — nothing to re-check here.
+          isNull(orderLines.priceDocDate),
+        ),
+      )
       .orderBy(orderLines.deliveredAt);
 
     console.log(

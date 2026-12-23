@@ -351,6 +351,13 @@ export function buildDashboard(input: DashboardInput): DashboardData {
       tone: "warning",
     },
     {
+      id: "mail-buy-price",
+      label: "מחירי קנייה לבדיקה — פער מול חשבונית, שינוי מעל 10% או נתון לא ברור",
+      count: input.mailUpdates?.buy_price ?? 0,
+      href: "/updates?kind=buy_price",
+      tone: "warning",
+    },
+    {
       id: "staged-orders",
       label: "הזמנות סרוקות ממתינות לאישור",
       count: input.pendingOrders,

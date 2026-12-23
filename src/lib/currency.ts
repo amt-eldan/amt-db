@@ -14,8 +14,15 @@
 
 import type { OrderLine } from "@/db/schema";
 
-export const FOREIGN_CURRENCIES = ["USD", "EUR", "GBP"] as const;
+/** Every currency the Bank of Israel publishes a representative rate for. */
+export const FOREIGN_CURRENCIES = [
+  "USD", "EUR", "GBP", "CHF", "JPY", "CAD", "AUD",
+  "SEK", "NOK", "DKK", "ZAR", "JOD", "EGP", "LBP",
+] as const;
 export type ForeignCurrency = (typeof FOREIGN_CURRENCIES)[number];
+
+/** The ones worth keeping a reference rate warm for (see refreshReferenceRates). */
+export const COMMON_CURRENCIES = ["USD", "EUR", "GBP"] as const satisfies readonly ForeignCurrency[];
 
 export const PURCHASE_CURRENCIES = [...FOREIGN_CURRENCIES, "ILS"] as const;
 export type PurchaseCurrency = (typeof PURCHASE_CURRENCIES)[number];
@@ -24,6 +31,17 @@ export const CURRENCY_SYMBOLS: Record<PurchaseCurrency, string> = {
   USD: "$",
   EUR: "€",
   GBP: "£",
+  CHF: "CHF ",
+  JPY: "¥",
+  CAD: "C$",
+  AUD: "A$",
+  SEK: "SEK ",
+  NOK: "NOK ",
+  DKK: "DKK ",
+  ZAR: "ZAR ",
+  JOD: "JOD ",
+  EGP: "EGP ",
+  LBP: "LBP ",
   ILS: "₪",
 };
 
@@ -31,6 +49,17 @@ export const CURRENCY_LABELS: Record<PurchaseCurrency, string> = {
   USD: "דולר",
   EUR: "יורו",
   GBP: "ליש\"ט",
+  CHF: "פרנק שוויצרי",
+  JPY: "ין יפני",
+  CAD: "דולר קנדי",
+  AUD: "דולר אוסטרלי",
+  SEK: "כתר שוודי",
+  NOK: "כתר נורווגי",
+  DKK: "כתר דני",
+  ZAR: "ראנד",
+  JOD: "דינר ירדני",
+  EGP: "לירה מצרית",
+  LBP: "לירה לבנונית",
   ILS: "שקל",
 };
 
@@ -56,38 +85,8 @@ export function normalizeCurrency(raw: string | null | undefined): PurchaseCurre
     return "GBP";
   }
   if (/^(ils|nis|₪|shekels?|new israeli shekels?|שקל|שקלים|ש"ח|ש״ח|שח)$/.test(t)) return "ILS";
-  return null;
-}
-
-/**
- * What a dollar price reported by the tracking agent does to a line: the fields to
- * write, and the price and currency to convert.
- *
- * The agent's contract is still `buyPriceUsd` — a price a supplier's mail happened
- * to quote, in dollars. Our own purchase order is the better witness, so once it
- * has priced the line (`po_unit_cost` is set, in whatever currency) an agent's
- * figure is ignored rather than written over it: a stray dollar amount from a
- * shipping mail must not replace a euro price read off the order itself. The same
- * goes for a price someone typed in euros or pounds: a dollar figure is no
- * correction of it, it is a different currency. Otherwise — no price yet, or a
- * dollar price — the agent's figure is recorded as before, in dollars.
- */
-export function agentBuyPrice(
-  line: Pick<OrderLine, "poUnitCost" | "buyPriceForeign" | "buyCurrency">,
-  buyPriceUsd: string | null | undefined,
-): { fields: Record<string, unknown>; amount: string | null; currency: string | null } {
-  const purchaseOrderOwnsPrice = line.poUnitCost != null && line.poUnitCost !== "";
-  const otherCurrencyPrice =
-    line.buyPriceForeign != null && line.buyPriceForeign !== "" && (line.buyCurrency ?? "USD") !== "USD";
-  if (!buyPriceUsd || purchaseOrderOwnsPrice || otherCurrencyPrice) {
-    return { fields: {}, amount: line.buyPriceForeign, currency: line.buyCurrency };
-  }
-  const fields: Record<string, unknown> = {};
-  if (buyPriceUsd !== line.buyPriceForeign || line.buyCurrency !== "USD") {
-    fields.buyPriceForeign = buyPriceUsd;
-    fields.buyCurrency = "USD";
-  }
-  return { fields, amount: buyPriceUsd, currency: "USD" };
+  const code = t.toUpperCase();
+  return isPurchaseCurrency(code) ? code : null;
 }
 
 /**

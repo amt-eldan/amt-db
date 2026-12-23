@@ -118,6 +118,20 @@ export const orderLines = pgTable(
     poUnitCost: numeric("po_unit_cost"),
     poCurrency: text("po_currency"), // 'USD' | 'EUR' | 'GBP' | 'ILS'
     poQty: numeric("po_qty"),
+    // Who set buy_price_foreign: 'document' (a supplier document or our own purchase
+    // order) or 'manual'. NULL is a price from before this column existed; it counts
+    // as a person's unless it is exactly what the purchase-order upload recorded
+    // (see priceOwner in lib/purchase-price). fx_rate_source answers the same
+    // question for the shekel figure.
+    buyForeignSource: text("buy_foreign_source"), // NULL | 'manual' | 'document'
+    // The supplier document that governs this line's price, and its date — which is
+    // what dates the exchange rate, ahead of delivered_at. Any type but 'invoice'
+    // means the conversion is provisional.
+    priceDocType: text("price_doc_type"), // NULL | see PRICE_DOC_TYPES
+    priceDocDate: date("price_doc_date"),
+    // 'supplier' when shipping_cost came off a supplier invoice; NULL when it was
+    // typed by hand or is the sum of courier allocations.
+    shippingCostSource: text("shipping_cost_source"),
     notes: text("notes"),
     manualStatus: text("manual_status"), // NULL | 'הגיע' | 'סופק חלקי' | 'מאחר'
     isOpen: boolean("is_open").notNull().default(true),
@@ -373,6 +387,40 @@ export const mailUpdates = pgTable(
 );
 
 /**
+ * Supplier documents that state a purchase price — invoices, pro-formas, order
+ * confirmations and our own purchase orders — as the nightly price task read them
+ * from the mailbox. One row per document, kept exactly as reported: which document
+ * governs a line, and the price it gives, are recomputed from these rows
+ * (lib/purchase-price), so a run can be repeated without changing anything.
+ */
+export const purchaseDocuments = pgTable(
+  "purchase_documents",
+  {
+    id: serial("id").primaryKey(),
+    /** Type, number, date and purchase orders — what makes a re-sent document the same one. */
+    identity: text("identity").notNull(),
+    docType: text("doc_type").notNull(),
+    docNumber: text("doc_number"),
+    docDate: date("doc_date").notNull(),
+    supplier: text("supplier"),
+    currency: text("currency").notNull(),
+    items: jsonb("items").notNull(), // PriceDocItem[]
+    charges: jsonb("charges").notNull(), // PriceDocCharge[]
+    totalBeforeVat: numeric("total_before_vat"),
+    // Resolved once for doc_date and then fixed, so the shekel figures cannot drift.
+    fxRate: numeric("fx_rate"),
+    fxRateDate: date("fx_rate_date"),
+    emailId: text("email_id").notNull(),
+    threadId: text("thread_id"),
+    subject: text("subject"),
+    sender: text("sender"),
+    receivedAt: date("received_at"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [unique("purchase_documents_identity_unique").on(t.identity)],
+);
+
+/**
  * Failed login attempts, for the brute-force lock in src/lib/login-throttle.ts.
  * A row per failure; an IP's rows are cleared on a successful login and aged out
  * of the counting window otherwise, so the table stays small.
@@ -398,3 +446,4 @@ export type CourierInvoice = typeof courierInvoices.$inferSelect;
 export type CourierInvoiceAllocation = typeof courierInvoiceAllocations.$inferSelect;
 export type FxRate = typeof fxRates.$inferSelect;
 export type MailUpdate = typeof mailUpdates.$inferSelect;
+export type PurchaseDocument = typeof purchaseDocuments.$inferSelect;

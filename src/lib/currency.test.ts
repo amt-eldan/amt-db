@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { agentBuyPrice, normalizeCurrency, staleConversionFields } from "./currency";
+import { normalizeCurrency, staleConversionFields } from "./currency";
 
 describe("normalizeCurrency", () => {
   it("reads the four currencies in their paper spellings", () => {
@@ -7,35 +7,8 @@ describe("normalizeCurrency", () => {
     expect(["€", "Euro", "יורו"].map(normalizeCurrency)).toEqual(["EUR", "EUR", "EUR"]);
     expect(["£", "GBP", 'ליש"ט'].map(normalizeCurrency)).toEqual(["GBP", "GBP", "GBP"]);
     expect(["₪", "NIS", 'ש"ח'].map(normalizeCurrency)).toEqual(["ILS", "ILS", "ILS"]);
-    expect(normalizeCurrency("CHF")).toBeNull();
-  });
-});
-
-describe("agentBuyPrice", () => {
-  const line = (over: Record<string, string | null> = {}) => ({
-    poUnitCost: null,
-    buyPriceForeign: null,
-    buyCurrency: null,
-    ...over,
-  });
-
-  it("records a dollar price on a line that has none", () => {
-    expect(agentBuyPrice(line(), "9.1").fields).toEqual({
-      buyPriceForeign: "9.1",
-      buyCurrency: "USD",
-    });
-  });
-
-  it("leaves a price our purchase order set", () => {
-    expect(agentBuyPrice(line({ poUnitCost: "8", buyPriceForeign: "8", buyCurrency: "EUR" }), "9.1"))
-      .toEqual({ fields: {}, amount: "8", currency: "EUR" });
-  });
-
-  // A dollar figure from a shipping mail is not a correction of a euro price.
-  it("leaves a price someone typed in euros or pounds", () => {
-    expect(agentBuyPrice(line({ buyPriceForeign: "8.2", buyCurrency: "GBP" }), "9.1").fields).toEqual(
-      {},
-    );
+    expect(normalizeCurrency("chf")).toBe("CHF");
+    expect(normalizeCurrency("CNY")).toBeNull();
   });
 });
 

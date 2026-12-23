@@ -5,7 +5,6 @@ import { getBolCandidateLines } from "@/db/queries";
 import { orderLines, type OrderLine } from "@/db/schema";
 import { evaluateBolMatch, resolveBolLines, type BolMatchedBy } from "./bol-match";
 import { allocatePendingCourierShipments } from "./courier-allocate";
-import { agentBuyPrice } from "./currency";
 import { convertBuyPriceToIls } from "./fx-apply";
 import { applyLineFields } from "./line-fields";
 import { normalizeCarrierStatus } from "./shipment-status";
@@ -76,12 +75,10 @@ export async function writeBolMatches(matches: BolMatchInput[]): Promise<BolWrit
     match: BolMatchInput;
     lineId: number;
     matchedBy: BolMatchedBy;
-    /** True when one match landed on several lines (a whole purchase order). */
-    fanOut: boolean;
   }[] = [];
   for (const match of matches) {
     if (match.lineId !== null) {
-      targets.push({ match, lineId: match.lineId, matchedBy: "lineId", fanOut: false });
+      targets.push({ match, lineId: match.lineId, matchedBy: "lineId" });
       continue;
     }
     // A PO number on its own names every open line of that purchase order — one
@@ -96,7 +93,6 @@ export async function writeBolMatches(matches: BolMatchInput[]): Promise<BolWrit
         match,
         lineId,
         matchedBy: resolution.matchedBy,
-        fanOut: resolution.lineIds.length > 1,
       });
     }
   }
@@ -110,7 +106,7 @@ export async function writeBolMatches(matches: BolMatchInput[]): Promise<BolWrit
     for (const line of found) byId.set(line.id, line);
   }
 
-  for (const { match, lineId, matchedBy, fanOut } of targets) {
+  for (const { match, lineId, matchedBy } of targets) {
     const existing = byId.get(lineId);
 
     const verdict = evaluateBolMatch(existing, match);
@@ -144,22 +140,16 @@ export async function writeBolMatches(matches: BolMatchInput[]): Promise<BolWrit
     }
     if (match.etaDate) fields.shipmentEta = match.etaDate;
 
-    // A supplier's shipping confirmation sometimes carries the handover date and
-    // the unit price in one mail. Both are recorded here rather than waiting for
-    // the next status run, and the dollar price is converted through the same
-    // shared helper the status path uses, so one line's buy price cannot mean two
-    // different things depending on which door it came through.
+    // The handover date, when the mail states one. A price already on the line may
+    // have been waiting for exactly that date to be converted. Prices themselves are
+    // never taken from here — they come from supplier documents (./purchase-price-write).
     if (match.deliveredAt) fields.deliveredAt = match.deliveredAt;
-    // A unit price belongs to one item. When the match covers a whole purchase
-    // order it cannot say which, so it is not written on any of them.
-    const price = agentBuyPrice(line, fanOut ? null : match.buyPriceUsd);
-    Object.assign(fields, price.fields);
     Object.assign(
       fields,
       await convertBuyPriceToIls(
         line,
-        price.amount,
-        price.currency,
+        line.buyPriceForeign,
+        line.buyCurrency,
         match.deliveredAt ?? line.deliveredAt,
       ),
     );

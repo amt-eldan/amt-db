@@ -1,7 +1,8 @@
 import { z } from "zod";
-import { FOREIGN_CURRENCIES, PURCHASE_CURRENCIES } from "./currency";
-import { MAIL_UPDATE_KINDS } from "./mail-updates";
+import { FOREIGN_CURRENCIES, normalizeCurrency, PURCHASE_CURRENCIES } from "./currency";
+import { REPORTED_MAIL_KINDS } from "./mail-updates";
 import { parseNumericString } from "./numeric";
+import { PRICE_DOC_TYPES } from "./purchase-price";
 import { SHIPMENT_STATUSES } from "./shipment-status";
 import { MANUAL_STATUSES } from "./status";
 
@@ -298,9 +299,6 @@ export const bolMatchInput = z
     // date the carrier states — not the day the email was read. It is what picks
     // the representative rate, so a wrong date is a wrong profit.
     deliveredAt: optionalIsoDate,
-    // Unit purchase price as the purchase order quotes it: dollars, unconverted.
-    // The server converts; the agent must not do the arithmetic.
-    buyPriceUsd: optionalNumeric,
     sourceEmailId: optionalText,
     sourceQuote: optionalText,
     confidence: z
@@ -343,7 +341,6 @@ export const shipmentUpdateInput = z
     deliveredAt: optionalIsoDate,
     etaDate: optionalIsoDate,
     carrier: optionalText,
-    buyPriceUsd: optionalNumeric,
     /** Where this was read — a carrier tracking page, or the email id. */
     sourceUrl: optionalText,
     sourceEmailId: optionalText,
@@ -351,10 +348,10 @@ export const shipmentUpdateInput = z
   })
   .refine(
     (m) =>
-      Boolean(m.status ?? m.statusText ?? m.deliveredAt ?? m.etaDate ?? m.buyPriceUsd ?? m.carrier),
+      Boolean(m.status ?? m.statusText ?? m.deliveredAt ?? m.etaDate ?? m.carrier),
     {
       message:
-        "אין מה לעדכן: נדרש status / statusText / deliveredAt / etaDate / buyPriceUsd / carrier",
+        "אין מה לעדכן: נדרש status / statusText / deliveredAt / etaDate / carrier",
     },
   );
 
@@ -389,7 +386,7 @@ export type BolCorrectionInput = z.infer<typeof bolCorrectionInput>;
  */
 export const mailUpdateInput = z.object({
   poNumber: z.string().trim().min(1, "מספר הזמנת רכש חובה").max(200),
-  kind: z.enum(MAIL_UPDATE_KINDS),
+  kind: z.enum(REPORTED_MAIL_KINDS),
   emailId: z.string().trim().min(1, "מזהה המייל חובה").max(200),
   threadId: optionalText,
   subject: optionalText,
@@ -460,6 +457,68 @@ export const poApplyInput = z.object({
 });
 
 export type PoApplyInput = z.infer<typeof poApplyInput>;
+
+/**
+ * One supplier document that states purchase prices, as the nightly price task
+ * read it. The model transcribes; the server decides which document governs, splits
+ * the charges, averages and converts. So everything here is what the page prints,
+ * in the document's own currency.
+ */
+export const purchaseDocumentInput = z.object({
+  docType: z.enum(PRICE_DOC_TYPES),
+  /** The number printed on the document. Empty only when it prints none. */
+  docNumber: optionalText,
+  /** The date printed on the document — it orders documents and dates the exchange rate. */
+  docDate: z.iso.date("docDate חובה, בפורמט yyyy-mm-dd"),
+  supplier: optionalText,
+  /** Our purchase-order number, for items that do not carry their own. */
+  poNumber: z.string().trim().min(1, "מספר הזמנת רכש חובה").max(200),
+  /** An unreadable currency is kept as printed and reported, never assumed. */
+  currency: z
+    .string()
+    .trim()
+    .min(1, "מטבע חובה")
+    .max(20)
+    .transform((c) => normalizeCurrency(c) ?? c.toUpperCase()),
+  /** Every line of the document, including lines of other purchase orders. */
+  items: z
+    .array(
+      z.object({
+        poNumber: optionalText,
+        /** Manufacturer part number. */
+        pn: optionalText,
+        /** Any other part number the document prints for the line. */
+        sku: optionalText,
+        qty: z.number().finite().nullish().transform((v) => v ?? null),
+        /** Price of ONE unit. */
+        unitPrice: z.number().finite().nullish().transform((v) => v ?? null),
+        /** The line total as printed — checked against qty × unitPrice. */
+        lineTotal: z.number().finite().nullish().transform((v) => v ?? null),
+      }),
+    )
+    .min(1, "המסמך בלי שורות")
+    .max(500),
+  /** Charges outside the item lines, before VAT. A discount is a negative 'other'. */
+  charges: z
+    .array(
+      z.object({
+        kind: z.enum(["shipping", "other"]),
+        label: optionalText,
+        amount: z.number().finite(),
+      }),
+    )
+    .max(50)
+    .nullish()
+    .transform((c) => c ?? []),
+  totalBeforeVat: z.number().finite().nullish().transform((v) => v ?? null),
+  emailId: z.string().trim().min(1, "מזהה המייל חובה").max(200),
+  threadId: optionalText,
+  subject: optionalText,
+  from: optionalText,
+  receivedAt: optionalIsoDate,
+});
+
+export type PurchaseDocumentInput = z.infer<typeof purchaseDocumentInput>;
 
 export type StagedPayload = z.infer<typeof stagedPayload>;
 export type OrderInput = z.infer<typeof orderInput>;

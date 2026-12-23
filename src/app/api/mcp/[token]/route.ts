@@ -2,6 +2,7 @@ import { after, NextRequest, NextResponse } from "next/server";
 import { isValidAgentToken } from "@/lib/agent-token";
 import { convertPendingBuyPrices } from "@/lib/fx-apply";
 import { handleMcpMessage } from "@/lib/mcp";
+import { refreshPurchasePrices } from "@/lib/purchase-price-write";
 
 export const runtime = "nodejs"; // node:crypto, and the Neon driver behind the tools
 export const dynamic = "force-dynamic";
@@ -41,8 +42,17 @@ export async function POST(request: NextRequest, ctx: RouteContext<"/api/mcp/[to
   // A status run is when deliveries get their dates — and the morning's ones
   // usually before that day's rate is published. Once the answer is on its way,
   // convert whatever delivered line is still waiting for a rate.
-  if ((Array.isArray(body) ? body : [body]).some(isStatusUpdateCall)) {
+  if ((Array.isArray(body) ? body : [body]).some((m) => isCallOf(m, "shipment_update"))) {
     after(() => convertPendingBuyPrices());
+  }
+
+  // The nightly price run starts by asking for its worklist. That is the moment to
+  // go over the documents already stored: a rate that was not published yet, a line
+  // that has joined a purchase order since.
+  if ((Array.isArray(body) ? body : [body]).some((m) => isCallOf(m, "price_worklist"))) {
+    after(async () => {
+      await refreshPurchasePrices();
+    });
   }
 
   // Batches were dropped in protocol 2025-06-18 but older clients may still send
@@ -71,9 +81,9 @@ export async function DELETE(_request: NextRequest, ctx: RouteContext<"/api/mcp/
   return methodNotAllowed();
 }
 
-function isStatusUpdateCall(message: unknown): boolean {
+function isCallOf(message: unknown, tool: string): boolean {
   const m = message as { method?: unknown; params?: { name?: unknown } } | null;
-  return m?.method === "tools/call" && m.params?.name === "shipment_update";
+  return m?.method === "tools/call" && m.params?.name === tool;
 }
 
 /** Same body a missing route would give: nothing to learn from guessing. */

@@ -9,6 +9,8 @@ const {
   writeShipmentUpdates,
   recordMailUpdates,
   correctBols,
+  getPriceWorklist,
+  recordPurchaseDocuments,
 } = vi.hoisted(() => ({
   getBolWorklist: vi.fn(),
   getShipmentWorklist: vi.fn(),
@@ -17,10 +19,13 @@ const {
   writeShipmentUpdates: vi.fn(),
   recordMailUpdates: vi.fn(),
   correctBols: vi.fn(),
+  getPriceWorklist: vi.fn(),
+  recordPurchaseDocuments: vi.fn(),
 }));
 
 vi.mock("@/db/queries", () => ({ getBolWorklist, getShipmentWorklist, getPoWatchlist }));
 vi.mock("./mail-updates-write", () => ({ recordMailUpdates }));
+vi.mock("./purchase-price-write", () => ({ getPriceWorklist, recordPurchaseDocuments }));
 vi.mock("./bol-write", () => ({ writeBolMatches }));
 vi.mock("./bol-correct", () => ({ correctBols }));
 vi.mock("./shipment-write", () => ({ writeShipmentUpdates }));
@@ -46,6 +51,8 @@ beforeEach(() => {
   writeShipmentUpdates.mockReset();
   recordMailUpdates.mockReset();
   correctBols.mockReset();
+  getPriceWorklist.mockReset();
+  recordPurchaseDocuments.mockReset();
 });
 
 describe("initialize", () => {
@@ -96,7 +103,7 @@ describe("protocol plumbing", () => {
 });
 
 describe("tools/list", () => {
-  it("lists all seven tools with the schemas generated from their Zod schemas", async () => {
+  it("lists all nine tools with the schemas generated from their Zod schemas", async () => {
     const { tools } = (await rpc("tools/list"))!.result as { tools: McpTool[] };
     expect(tools.map((t) => t.name)).toEqual([
       "bol_worklist",
@@ -106,6 +113,8 @@ describe("tools/list", () => {
       "po_watchlist",
       "mail_updates_submit",
       "bol_correct",
+      "price_worklist",
+      "price_submit_documents",
     ]);
 
     const matches = tools[1].inputSchema.properties as { matches: { anyOf: [{ items: object }] } };
@@ -129,7 +138,8 @@ describe("tools/list", () => {
     // lineId is the only required key: a status report has nothing to search by.
     expect(item.required).toEqual(["lineId"]);
     expect(Object.keys(item.properties)).toContain("deliveredAt");
-    expect(Object.keys(item.properties)).toContain("buyPriceUsd");
+    // Prices belong to the separate price task, never to the tracking one.
+    expect(Object.keys(item.properties)).not.toContain("buyPriceUsd");
   });
 
   // The rule the whole change turns on, stated where the agent actually reads it.
@@ -314,5 +324,47 @@ describe("bol_correct", () => {
     const r = toolPayload(await call("bol_correct", { corrections: { lineId: 499, currentBol: "111", newBol: "2" } }));
     expect(r.isError).toBe(true);
     expect(correctBols).not.toHaveBeenCalled();
+  });
+});
+
+describe("the price tools", () => {
+  const document = {
+    docType: "invoice",
+    docNumber: "INV-1",
+    docDate: "2026-12-10",
+    poNumber: "4500012345",
+    currency: "€",
+    items: [{ pn: "ABC-1", qty: 10, unitPrice: 2, lineTotal: 20 }],
+    emailId: "18fabc123",
+  };
+
+  it("hands out the purchase orders to price", async () => {
+    getPriceWorklist.mockResolvedValue([{ poNumber: "4500012345" }]);
+    expect(JSON.parse(toolPayload(await call("price_worklist")).text)).toMatchObject({ ok: true, count: 1 });
+  });
+
+  it("records documents with the currency normalized", async () => {
+    recordPurchaseDocuments.mockResolvedValue({ ok: true });
+    await call("price_submit_documents", { documents: document });
+    expect(recordPurchaseDocuments.mock.calls[0][0][0]).toMatchObject({ currency: "EUR", charges: [] });
+  });
+
+  it("refuses a document without a date, or without a purchase order", async () => {
+    for (const missing of ["docDate", "poNumber"]) {
+      const answer = toolPayload(
+        await call("price_submit_documents", { documents: { ...document, [missing]: undefined } }),
+      );
+      expect(answer.isError).toBe(true);
+      expect(answer.text).toContain(missing);
+    }
+    expect(recordPurchaseDocuments).not.toHaveBeenCalled();
+  });
+
+  // The alert is raised by the price update itself; the mailbox reader may not.
+  it("does not let mail_updates_submit report a price", async () => {
+    const answer = toolPayload(
+      await call("mail_updates_submit", { updates: { poNumber: "1", kind: "buy_price", emailId: "x" } }),
+    );
+    expect(answer.isError).toBe(true);
   });
 });

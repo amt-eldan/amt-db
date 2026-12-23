@@ -104,7 +104,7 @@ export function normalizeExtractedPurchaseOrder(
   if (!currency) {
     warnings.push(
       currencyRaw
-        ? `המטבע במסמך (${currencyRaw}) אינו דולר, יורו, ליש"ט או שקל — מחיר הקנייה לא ייקלט`
+        ? `המטבע במסמך (${currencyRaw}) אינו שקל או מטבע שבנק ישראל מפרסם לו שער, בלי שער יציג מחיר הקנייה לא ייקלט`
         : "לא זוהה מטבע במסמך — מחיר הקנייה לא ייקלט בלי לדעת באיזה מטבע הוא",
     );
   }

@@ -246,17 +246,15 @@ describe("writeShipmentUpdates", () => {
 
 describe("the dollar conversion", () => {
   it("converts at the rate for the delivery date and records that rate", async () => {
-    rows.set(42, line());
+    rows.set(42, line({ buyPriceForeign: "41.5", buyCurrency: "USD" }));
     representativeRateOn.mockResolvedValue({ rate: "3.721", rateDate: "2026-08-12", source: "boi" });
 
     await writeShipmentUpdates([
-      update({ status: "delivered", deliveredAt: "2026-08-12", buyPriceUsd: 41.5 }),
+      update({ status: "delivered", deliveredAt: "2026-08-12" }),
     ]);
 
     expect(representativeRateOn).toHaveBeenCalledWith("2026-08-12", "USD");
     expect(writtenFields()).toMatchObject({
-      buyPriceForeign: "41.5",
-      buyCurrency: "USD",
       buyPrice: "154.42", // 41.50 × 3.721, to agorot
       fxRate: "3.721",
       fxRateDate: "2026-08-12",
@@ -267,10 +265,10 @@ describe("the dollar conversion", () => {
   // The rate is dated by the delivery, so a delivery on a closed day converts at
   // the last published rate — and the row says which day that was.
   it("stores the rate's own date, not the delivery date", async () => {
-    rows.set(42, line());
+    rows.set(42, line({ buyPriceForeign: "41.5", buyCurrency: "USD" }));
     representativeRateOn.mockResolvedValue({ rate: "3.7", rateDate: "2026-08-13", source: "boi" });
     await writeShipmentUpdates([
-      update({ status: "delivered", deliveredAt: "2026-08-15", buyPriceUsd: 10 }),
+      update({ status: "delivered", deliveredAt: "2026-08-15" }),
     ]);
     expect(writtenFields()).toMatchObject({
       deliveredAt: "2026-08-15",
@@ -280,49 +278,67 @@ describe("the dollar conversion", () => {
   });
 
   it("uses a delivery date recorded on an earlier run", async () => {
-    rows.set(42, line({ deliveredAt: "2026-08-12", shipmentStatus: "delivered" }));
+    rows.set(42, line({ buyPriceForeign: "20", buyCurrency: "USD", deliveredAt: "2026-08-12", shipmentStatus: "delivered" }));
     representativeRateOn.mockResolvedValue({ rate: "3.721", rateDate: "2026-08-12", source: "boi" });
-    await writeShipmentUpdates([shipmentUpdateInput.parse({ lineId: 42, buyPriceUsd: 20 })]);
+    await writeShipmentUpdates([shipmentUpdateInput.parse({ lineId: 42, status: "delivered" })]);
     expect(writtenFields()).toMatchObject({ buyPrice: "74.42", fxRate: "3.721" });
   });
 
   // A missing rate must read as "ממתין", never as a plausible profit.
   it("leaves the price alone when no rate can be had", async () => {
-    rows.set(42, line());
+    rows.set(42, line({ buyPriceForeign: "41.5", buyCurrency: "USD" }));
     representativeRateOn.mockResolvedValue(null);
     await writeShipmentUpdates([
-      update({ status: "delivered", deliveredAt: "2026-08-12", buyPriceUsd: 41.5 }),
+      update({ status: "delivered", deliveredAt: "2026-08-12" }),
     ]);
     const fields = writtenFields();
-    expect(fields).toMatchObject({ buyPriceForeign: "41.5", buyCurrency: "USD" });
     expect(fields).not.toHaveProperty("buyPrice");
     expect(fields).not.toHaveProperty("fxRate");
   });
 
   it("needs both halves: dollars and a delivery date", async () => {
-    rows.set(42, line());
-    await writeShipmentUpdates([update({ status: "in_transit", buyPriceUsd: 41.5 })]);
+    rows.set(42, line({ buyPriceForeign: "41.5", buyCurrency: "USD" }));
+    await writeShipmentUpdates([update({ status: "in_transit" })]);
     expect(representativeRateOn).not.toHaveBeenCalled();
     expect(writtenFields()).not.toHaveProperty("buyPrice");
   });
 
   it("never overwrites a buy price a human entered", async () => {
-    rows.set(42, line({ buyPrice: "150", fxRateSource: null }));
+    rows.set(42, line({ buyPriceForeign: "41.5", buyCurrency: "USD", buyPrice: "150", fxRateSource: null }));
     representativeRateOn.mockResolvedValue({ rate: "3.721", rateDate: "2026-08-12", source: "boi" });
     await writeShipmentUpdates([
-      update({ status: "delivered", deliveredAt: "2026-08-12", buyPriceUsd: 41.5 }),
+      update({ status: "delivered", deliveredAt: "2026-08-12" }),
     ]);
     expect(representativeRateOn).not.toHaveBeenCalled();
     expect(writtenFields()).not.toHaveProperty("buyPrice");
   });
 
   it("does re-convert a price it converted itself", async () => {
-    rows.set(42, line({ buyPrice: "150", fxRateSource: "boi", fxRate: "3.6", fxRateDate: "2026-08-01" }));
+    rows.set(42, line({ buyPriceForeign: "41.5", buyCurrency: "USD", buyPrice: "150", fxRateSource: "boi", fxRate: "3.6", fxRateDate: "2026-08-01" }));
     representativeRateOn.mockResolvedValue({ rate: "3.721", rateDate: "2026-08-12", source: "boi" });
     await writeShipmentUpdates([
-      update({ status: "delivered", deliveredAt: "2026-08-12", buyPriceUsd: 41.5 }),
+      update({ status: "delivered", deliveredAt: "2026-08-12" }),
     ]);
     expect(writtenFields()).toMatchObject({ buyPrice: "154.42", fxRate: "3.721" });
+  });
+
+  // The supplier document's date governs; a delivery does not move the rate.
+  it("leaves a price converted by its supplier document alone", async () => {
+    rows.set(
+      42,
+      line({
+        buyPriceForeign: "41.5",
+        buyCurrency: "USD",
+        buyPrice: "150",
+        fxRateSource: "boi",
+        fxRate: "3.6145",
+        priceDocType: "invoice",
+        priceDocDate: "2026-08-01",
+      }),
+    );
+    await writeShipmentUpdates([update({ status: "delivered", deliveredAt: "2026-08-12" })]);
+    expect(representativeRateOn).not.toHaveBeenCalled();
+    expect(writtenFields()).not.toHaveProperty("buyPrice");
   });
 
   it("does not re-fetch a rate for a conversion already done", async () => {
@@ -340,7 +356,7 @@ describe("the dollar conversion", () => {
       }),
     );
     const summary = await writeShipmentUpdates([
-      update({ status: "delivered", deliveredAt: "2026-08-12", buyPriceUsd: 41.5 }),
+      update({ status: "delivered", deliveredAt: "2026-08-12" }),
     ]);
     expect(representativeRateOn).not.toHaveBeenCalled();
     expect(summary).toMatchObject({ written: 0, unchanged: 1 });
@@ -356,7 +372,7 @@ describe("a price in another currency", () => {
     expect(writtenFields()).toMatchObject({ buyPrice: "40.5", fxRate: "4.05" });
   });
 
-  it("ignores the agent's dollar figure when our purchase order priced the line", async () => {
+  it("never takes a price from the status report", async () => {
     rows.set(42, line({ buyPriceForeign: "10", buyCurrency: "GBP", poUnitCost: "10" }));
     representativeRateOn.mockResolvedValue({ rate: "4.6", rateDate: "2026-08-12", source: "boi" });
     await writeShipmentUpdates([

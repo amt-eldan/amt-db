@@ -54,7 +54,7 @@ export async function applyShippingCosts(
     written[lineId] = value;
     await tx
       .update(orderLines)
-      .set({ shippingCost: value, updatedAt: new Date() })
+      .set({ shippingCost: value, shippingCostSource: null, updatedAt: new Date() })
       .where(eq(orderLines.id, lineId));
   }
   return written;
@@ -149,7 +149,8 @@ export async function allocatePendingCourierShipments(): Promise<PendingAllocati
           .from(courierInvoiceAllocations)
       ).map((r) => r.lineId),
     );
-    // A shipping cost no allocation explains was typed by hand. The unattended
+    // A shipping cost no allocation explains was typed by hand or charged by the
+    // supplier on its own invoice. The unattended
     // pass does not overwrite it — applyShippingCosts would replace it with the
     // allocation sum — so a shipment that would land there waits for a person.
     blockedLineIds = new Set(

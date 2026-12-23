@@ -16,6 +16,7 @@ import { ReceivedDate } from "@/components/lines/received-date";
 import type { LineRow } from "@/db/queries";
 import { formatDate, formatILS, formatMoney, formatNumber } from "@/lib/format";
 import { poPriceLabel, type PoComparison } from "@/lib/po-compare";
+import { isProvisionalPrice, priceDocLabel } from "@/lib/purchase-price";
 import { SHIPMENT_STATUS_LABELS, asShipmentStatus } from "@/lib/shipment-status";
 import { cn } from "@/lib/utils";
 
@@ -165,6 +166,7 @@ export function MonthlySummaryTable({
                     <bdi dir="ltr"> ({formatMoney(row.buyPriceForeign, row.buyCurrency)}
                     {row.fxRate && ` × ${formatNumber(row.fxRate)}`})</bdi>
                   )}
+                  {isProvisionalPrice(row) && <span className="text-amber-600"> (זמני)</span>}
                   {row.po.price.check === "mismatch" && (
                     <span className="text-amber-700 dark:text-amber-500">
                       {" "}(רכש: <bdi dir="ltr">{poPriceLabel(row.po.price.po, row.po.price.poCurrency)}</bdi>)
@@ -198,8 +200,8 @@ export function MonthlySummaryTable({
  * on the purchase order (dollars, euros or pounds), the representative rate, and
  * the day that rate was published.
  *
- * Showing the provenance is the point. The conversion happened once, when the
- * shipment was delivered, and this is what lets someone check it a month later
+ * Showing the provenance is the point. The conversion is dated by the supplier's
+ * invoice (or, for a line no document was read for, by the delivery), and this is what lets someone check it a month later
  * instead of wondering which rate was used. Below that, when the purchase order
  * says something different from what was entered, the order's own figure.
  */
@@ -216,8 +218,11 @@ function BuyPriceCell({ row }: { row: MonthlyComputedRow }) {
       )}
       {row.buyPriceForeign && row.buyPrice === null && (
         <span className="text-xs text-amber-600">
-          {row.deliveredAt ? "ממתין לשער" : "יומר בשער יום המסירה"}
+          {row.deliveredAt || row.priceDocDate ? "ממתין לשער" : "יומר בשער יום המסירה"}
         </span>
+      )}
+      {isProvisionalPrice(row) && (
+        <span className="text-xs text-amber-600">זמני — לפי {priceDocLabel(row.priceDocType)}</span>
       )}
       <PoGap check={row.po.price.check}>
         רכש: {poPriceLabel(row.po.price.po, row.po.price.poCurrency)}
