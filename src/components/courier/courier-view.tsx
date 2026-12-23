@@ -40,6 +40,7 @@ import { cn } from "@/lib/utils";
 import { CourierAllocationsSheet } from "./courier-allocations-sheet";
 import { CourierBolBreakdown } from "./courier-bol-breakdown";
 import { CourierInvoiceFormSheet } from "./courier-invoice-form-sheet";
+import { RecomputeCostsButton } from "./recompute-costs-button";
 import { StagedCourierList } from "./staged-courier-list";
 import { UploadCourierInvoiceButton } from "./upload-courier-invoice-button";
 
@@ -167,10 +168,13 @@ export function CourierView({
             השורות כדי שהרווח בסיכום החודשי יהיה נכון
           </p>
         </div>
-        <Button className="gap-1" onClick={openNew}>
-          <Plus className="size-4" />
-          חשבונית חדשה
-        </Button>
+        <div className="flex flex-wrap gap-2">
+          <RecomputeCostsButton />
+          <Button className="gap-1" onClick={openNew}>
+            <Plus className="size-4" />
+            חשבונית חדשה
+          </Button>
+        </div>
       </div>
 
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 md:gap-4">

@@ -3,6 +3,7 @@
 import { and, eq, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { db } from "@/db";
+import { getCourierLineOptions, readCourierShipments } from "@/db/queries";
 import {
   courierInvoiceAllocations,
   courierInvoiceFiles,
@@ -13,6 +14,7 @@ import {
 import { audit } from "@/lib/audit";
 import { applyShippingCosts, type Tx } from "@/lib/courier-allocate";
 import { allocationsFromShipments, isLowConfidence } from "@/lib/courier-match";
+import { planRecompute, type RecomputeChange, type RecomputePlan } from "@/lib/courier-recompute";
 import { isUniqueViolation } from "@/lib/pg-error";
 import { requireSession } from "@/lib/require-session";
 import {
@@ -410,4 +412,111 @@ export async function deleteCourierInvoice(id: number): Promise<ActionResult> {
   });
   revalidateCourier();
   return { ok: true, message: "החשבונית נמחקה ועלות המשלוח הוסרה מהשורות" };
+}
+
+/** What the recompute dialog shows — the plan without the payload it would write. */
+export type RecomputeReport = Omit<RecomputePlan, "changes"> & {
+  changes: Omit<RecomputeChange, "shipments" | "allocations">[];
+};
+
+async function readRecomputePlan() {
+  const [invoices, allocations, lines] = await Promise.all([
+    db.select().from(courierInvoices).orderBy(courierInvoices.id),
+    db.select().from(courierInvoiceAllocations),
+    getCourierLineOptions(),
+  ]);
+  const plan = planRecompute(
+    invoices.map((i) => ({ ...i, shipments: readCourierShipments(i.shipments) })),
+    allocations,
+    lines,
+  );
+  return { plan, updatedAt: new Map(invoices.map((i) => [i.id, i.updatedAt?.getTime()])) };
+}
+
+/** Read-only: which approved invoices the current cost rule would change, and by how much. */
+export async function previewCourierRecompute(): Promise<RecomputeReport> {
+  await requireSession();
+  const { plan } = await readRecomputePlan();
+  return {
+    ...plan,
+    changes: plan.changes.map((c) => ({
+      invoiceId: c.invoiceId,
+      courier: c.courier,
+      invoiceNumber: c.invoiceNumber,
+      before: c.before,
+      after: c.after,
+      lineCount: c.lineCount,
+    })),
+  };
+}
+
+/**
+ * Writes the recompute for the invoices the person saw in the report — only those,
+ * planned again from what the database says now. Each invoice is its own
+ * transaction, so an interrupted run leaves whole invoices, and running it again
+ * continues where it stopped.
+ */
+export async function applyCourierRecompute(invoiceIds: unknown): Promise<ActionResult> {
+  await requireSession();
+  if (!Array.isArray(invoiceIds) || !invoiceIds.every((id) => Number.isInteger(id))) {
+    return { ok: false, error: "קלט לא תקין" };
+  }
+  const wanted = new Set(invoiceIds as number[]);
+  const { plan, updatedAt } = await readRecomputePlan();
+
+  let done = 0;
+  let failed = 0;
+  for (const change of plan.changes) {
+    if (!wanted.has(change.invoiceId)) continue;
+    const { invoiceId, shipments, allocations } = change;
+    try {
+      const { from, written } = await db.transaction(async (tx) => {
+        const [locked] = await tx
+          .select({ updatedAt: courierInvoices.updatedAt })
+          .from(courierInvoices)
+          .where(eq(courierInvoices.id, invoiceId))
+          .for("update");
+        // Saved by someone since it was read: their edit wins.
+        if (!locked || locked.updatedAt?.getTime() !== updatedAt.get(invoiceId)) {
+          throw new Error("invoice changed during the run");
+        }
+        const from = await tx
+          .delete(courierInvoiceAllocations)
+          .where(eq(courierInvoiceAllocations.invoiceId, invoiceId))
+          .returning({
+            lineId: courierInvoiceAllocations.lineId,
+            amount: courierInvoiceAllocations.amount,
+          });
+        await tx
+          .insert(courierInvoiceAllocations)
+          .values(allocations.map((a) => ({ ...a, invoiceId })));
+        await tx
+          .update(courierInvoices)
+          .set({ shipments, updatedAt: new Date() })
+          .where(eq(courierInvoices.id, invoiceId));
+        const written = await applyShippingCosts(
+          tx,
+          allocations.map((a) => a.lineId),
+        );
+        return { from, written };
+      });
+      done++;
+      // The previous split is kept here: it is what undoing this would need.
+      await audit("courier_invoice", invoiceId, "reallocate", {
+        reason: "recompute",
+        from,
+        to: allocations.map((a) => ({ lineId: a.lineId, amount: a.amount })),
+        shippingCosts: written,
+      });
+    } catch (e) {
+      failed++;
+      console.error(`applyCourierRecompute: invoice ${invoiceId} failed`, e);
+    }
+  }
+
+  revalidateCourier();
+  if (failed > 0) {
+    return { ok: false, error: `${done} חשבוניות עודכנו, ${failed} לא. אפשר להריץ שוב.` };
+  }
+  return { ok: true, message: `${done} חשבוניות חושבו מחדש` };
 }
