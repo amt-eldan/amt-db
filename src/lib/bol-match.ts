@@ -16,6 +16,16 @@ import { normalizeTracking, poKey } from "./courier-match";
 export interface BolTarget {
   bol: string | null;
   isOpen: boolean;
+  /** Numbers of earlier shipments on the line. */
+  earlierBols?: string[];
+  /** Numbers a person took off the line. */
+  dismissedBols?: string[];
+  /** Supplied in part: the rest is waiting for a number (awaitsNextBol). */
+  awaitsNext?: boolean;
+  /** A further number may be added after the one it holds (mayAddBol). */
+  mayAdd?: boolean;
+  /** The supplier's invoices already cover the whole ordered quantity. */
+  invoicedInFull?: boolean;
 }
 
 /** A line the tracking number can be attached to, with every key it may be found by. */
@@ -74,9 +84,20 @@ export function evaluateBolMatch(
   if (!existing) return { write: false, reason: "line not found" };
   if (!existing.isOpen) return { write: false, reason: "line is closed" };
 
-  // Never overwrite. The same value means an earlier run already handled it; a
+  const wanted = key(match.bol);
+  if (existing.earlierBols?.some((b) => key(b) === wanted)) {
+    return { write: false, reason: "bol already on the line (an earlier shipment)" };
+  }
+
+  // A person's removal outranks the mail the number came from.
+  if (existing.dismissedBols?.some((b) => key(b) === wanted)) {
+    return { write: false, reason: "bol was removed from this line by a person" };
+  }
+
+  // Never overwrite. Where the line may still get goods the new number is *added* after
+  // the one it holds, which is kept (lib/shipments). Otherwise the same value means an earlier run already handled it; a
   // different value is a real conflict for a human, so report which it was.
-  if (!isBolEmpty(existing)) {
+  if (!isBolEmpty(existing) && !(existing.mayAdd && key(existing.bol) !== wanted)) {
     return {
       write: false,
       reason:
@@ -121,6 +142,11 @@ function matchesKey(line: BolCandidateLine, field: string, wanted: string): bool
   if (field === "pn") return matchesPn(line, wanted);
   if (field === "poNumber") return poKey(line.poNumber) === wanted;
   return key(line.orderNumber) === wanted;
+}
+
+/** A line a new number could go to: it has none, or the rest of its goods needs one. */
+function isWaiting(line: BolCandidateLine): boolean {
+  return isBolEmpty(line) || line.awaitsNext === true;
 }
 
 /** Line numbers in a skip reason, so a human knows where to look. */
@@ -176,7 +202,7 @@ export function resolveBolLine(
     return { lineId: null, reason: `only closed lines match ${described}` };
   }
 
-  const waiting = open.filter((line) => isBolEmpty(line));
+  const waiting = open.filter(isWaiting);
   if (waiting.length === 0) {
     // Nothing left to fill. A single line is handed back anyway, so
     // evaluateBolMatch can say whether this is a repeat of the same number or a
@@ -254,7 +280,9 @@ export function resolveBolLines(
   // shipped under this waybill may well have arrived since, and that does not make
   // the rest of the order part of its shipment.
   const bol = key(keys.bol);
-  const carrying = bol ? onPo.filter((line) => key(line.bol) === bol) : [];
+  const carrying = bol ? onPo.filter((line) =>
+        [line.bol, ...(line.earlierBols ?? [])].some((b) => key(b) === bol),
+      ) : [];
   if (carrying.length > 0) {
     return { lineIds: carrying.map((line) => line.lineId), matchedBy: "poNumber" };
   }
@@ -264,9 +292,19 @@ export function resolveBolLines(
     return { lineIds: null, reason: `no open line still waiting for tracking matches ${described}` };
   }
 
-  const waiting = open.filter((line) => isBolEmpty(line));
+  const waiting = open.filter(isWaiting);
   if (waiting.length > 0) {
     return { lineIds: waiting.map((line) => line.lineId), matchedBy: "poNumber" };
+  }
+  // Every line has a number, so this is a further shipment. It goes to the lines that
+  // may still receive goods — first those nobody knows the supplied quantity of, and
+  // only then those the supplier already invoiced in full, whose last invoice may
+  // simply have been read before this mail. What it did not carry a person can take off.
+  const further = open.filter((line) => line.mayAdd);
+  const unknown = further.filter((line) => !line.invoicedInFull);
+  const targets = unknown.length > 0 ? unknown : further;
+  if (targets.length > 0) {
+    return { lineIds: targets.map((line) => line.lineId), matchedBy: "poNumber" };
   }
   // Nothing left to fill. As in resolveBolLine, a single line is handed back so
   // the write guard can say whether this is the same number again or a conflict.

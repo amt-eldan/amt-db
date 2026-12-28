@@ -27,6 +27,7 @@ function worklistLine(over: Partial<BolWorklistRow> = {}): BolWorklistRow {
     poNumber: "4501234567",
     supplier: "DigiKey",
     contractDueDate: null,
+    knownBols: [],
     ...over,
   };
 }

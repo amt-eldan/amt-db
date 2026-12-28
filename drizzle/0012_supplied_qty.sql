@@ -1,0 +1,1 @@
+ALTER TABLE "order_lines" ADD COLUMN IF NOT EXISTS "qty_supplied" numeric;

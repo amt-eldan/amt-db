@@ -34,8 +34,10 @@ import { convertToIls } from "./fx";
 import { representativeRateOn } from "./fx-fetch";
 import { applyLineFields } from "./line-fields";
 import { parseNumeric } from "./numeric";
+import { isFullySupplied } from "./supplied-qty";
 import {
   decideLinePrice,
+  decideSuppliedQty,
   documentIssue,
   gapLabel,
   itemMatchesLine,
@@ -51,6 +53,7 @@ import {
   type PriceDocCharge,
   type PriceDocItem,
   type PriceDocType,
+  type SuppliedDecision,
 } from "./purchase-price";
 import type { PurchaseDocumentInput } from "./validation";
 
@@ -140,7 +143,8 @@ async function loadDocuments(): Promise<Map<string, StoredDoc[]>> {
 /**
  * The purchase orders the nightly task should look for documents about: every one
  * on an order received since the feature started, open or closed, delivered or not.
- * Those with no supplier invoice yet come first.
+ * Those still owed goods come first: the price is settled by the first document, but
+ * every further invoice moves the supplied quantity.
  */
 export async function getPriceWorklist() {
   const [linesByPo, docsByPo] = await Promise.all([loadLines(), loadDocuments()]);
@@ -154,6 +158,9 @@ export async function getPriceWorklist() {
       supplier: lines.find((l) => l.line.supplier)?.line.supplier ?? null,
       orderDate: lines.map((l) => l.receivedDate).sort()[0],
       allLinesInvoiced: lines.every((l) => l.line.priceDocType === "invoice"),
+      awaitingInvoice: lines.some(
+        ({ line }) => line.isOpen && line.manualStatus !== "הגיע" && !isFullySupplied(line),
+      ),
       lines: lines.map(({ line, orderNumber, customer }) => ({
         lineId: line.id,
         orderNumber,
@@ -161,6 +168,7 @@ export async function getPriceWorklist() {
         pn: line.pn,
         sku: line.sku,
         qty: line.qty,
+        qtySupplied: line.qtySupplied,
         price: priceOwner(line),
         pricedFrom: line.priceDocType,
       })),
@@ -174,6 +182,7 @@ export async function getPriceWorklist() {
   }
   return entries.sort(
     (a, b) =>
+      Number(b.awaitingInvoice) - Number(a.awaitingInvoice) ||
       Number(a.allLinesInvoiced) - Number(b.allLinesInvoiced) ||
       b.orderDate.localeCompare(a.orderDate) ||
       a.poNumber.localeCompare(b.poNumber),
@@ -319,6 +328,11 @@ async function refreshPurchaseOrder(
     decisions.set(line.id, decision);
     const name = line.pn ?? line.sku ?? `שורה ${line.id}`;
     if (decision.kind === "unclear") report(decision.doc.id, `${name}: ${decision.reason}`);
+    const supplied = await applySuppliedQty(line, decideSuppliedQty(line, docs, all));
+    if (supplied.alert) report(supplied.alert.docId, `${name}: ${supplied.alert.text}`);
+    if (supplied.written) {
+      summary.updated.push({ lineId: line.id, poNumber: key, pn: line.pn, changed: ["qtySupplied"] });
+    }
     if (decision.kind !== "price") continue;
     const outcome = await applyDecision(line, decision, allocated.has(line.id));
     if (outcome.waiting) summary.waitingForRate.push(line.id);
@@ -355,6 +369,42 @@ async function refreshPurchaseOrder(
     const doc = docs.find((d) => d.id === docId)!;
     if (await raiseAlert(key, doc, texts)) summary.alerts.push({ poNumber: key, reasons: texts });
   }
+}
+
+/**
+ * The supplied quantity the invoices add up to. A person's figure stands, and the
+ * gap against the invoices is raised for them to settle.
+ *
+ * Runs before the price of the same line: it does not wait for an exchange rate. The
+ * line in hand is brought up to date, since the price write checks nobody else
+ * touched the row.
+ */
+async function applySuppliedQty(
+  line: OrderLine,
+  decision: SuppliedDecision,
+): Promise<{ written: boolean; alert?: { docId: number; text: string } }> {
+  if (decision.kind === "none") return { written: false };
+  const manual = line.qtySuppliedSource === "manual";
+  if (decision.kind === "unclear") {
+    // Once a person has answered there is nothing left to ask.
+    return manual
+      ? { written: false }
+      : { written: false, alert: { docId: decision.doc.id, text: decision.reason } };
+  }
+  const { qty, latest } = decision;
+  if (parseNumeric(line.qtySupplied) === qty) return { written: false };
+  if (manual) {
+    const text = `כמות מסופקת ידנית ${line.qtySupplied}, לפי החשבוניות ${qty}. הערך הידני לא שונה.`;
+    return { written: false, alert: { docId: latest.id, text } };
+  }
+
+  const [now] = await db.select().from(orderLines).where(eq(orderLines.id, line.id));
+  if (!now || now.updatedAt?.getTime() !== line.updatedAt?.getTime()) return { written: false };
+  const fields = { qtySupplied: String(qty), qtySuppliedSource: "document" };
+  await applyLineFields(now, fields, { source: "supplier_invoice", document: latest.id, number: latest.docNumber }, ACTOR);
+  const [after] = await db.select().from(orderLines).where(eq(orderLines.id, line.id));
+  if (after) Object.assign(line, { ...fields, updatedAt: after.updatedAt });
+  return { written: true };
 }
 
 /** The rate for a document's date, fetched once and then kept on the document. */

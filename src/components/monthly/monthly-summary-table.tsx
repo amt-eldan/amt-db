@@ -19,6 +19,7 @@ import { poPriceLabel, type PoComparison } from "@/lib/po-compare";
 import { isProvisionalPrice, priceDocLabel } from "@/lib/purchase-price";
 import { SHIPMENT_STATUS_LABELS, asShipmentStatus } from "@/lib/shipment-status";
 import { cn } from "@/lib/utils";
+import { EarlierBols } from "@/components/lines/earlier-bols";
 
 /** A monthly ledger line with its sale value, profit and PO comparison precomputed. */
 export type MonthlyComputedRow = LineRow & {
@@ -177,6 +178,7 @@ export function MonthlySummaryTable({
                   <span className="col-span-2">
                     שטר מטען: <bdi dir="ltr">{row.bol}</bdi>
                     {row.carrier && ` · ${row.carrier}`}
+                    <EarlierBols line={row} />
                   </span>
                 )}
                 {(row.shipmentStatus || row.deliveredAt) && (
@@ -272,6 +274,7 @@ function BolCell({ row }: { row: MonthlyComputedRow }) {
         {row.bol}
       </bdi>
       {row.carrier && <span className="text-xs text-muted-foreground">{row.carrier}</span>}
+      <EarlierBols line={row} />
     </span>
   );
 }
@@ -293,7 +296,8 @@ function DeliveryCell({ row }: { row: MonthlyComputedRow }) {
           {SHIPMENT_STATUS_LABELS[status]}
         </Badge>
       )}
-      {row.deliveredAt && (
+      {/* While a further shipment is on its way the date is an earlier one's. */}
+      {row.deliveredAt && status !== "in_transit" && (
         <bdi dir="ltr" className="text-xs text-muted-foreground">
           {formatDate(row.deliveredAt)}
         </bdi>

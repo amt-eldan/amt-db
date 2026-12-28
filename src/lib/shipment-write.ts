@@ -39,8 +39,9 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { orderLines, type OrderLine } from "@/db/schema";
 import { convertBuyPriceToIls } from "./fx-apply";
-import { applyLineFields } from "./line-fields";
+import { applyLineFields, asText } from "./line-fields";
 import { normalizeCarrierStatus } from "./shipment-status";
+import { lineBols, sameBol, type EarlierShipment } from "./shipments";
 import type { ShipmentUpdateInput } from "./validation";
 
 export interface ShipmentUpdateResult {
@@ -95,7 +96,32 @@ export async function writeShipmentUpdates(
       continue;
     }
 
-    const fields = await buildShipmentFields(line, update);
+    // Which box the report is about. Once a line has had more than one, a report
+    // that does not say cannot be placed: guessing could mark goods still in the air
+    // as delivered.
+    const earlier = line.earlierShipments ?? [];
+    if (!update.bol && earlier.length > 0) {
+      results.push({
+        lineId: update.lineId,
+        status: "skipped",
+        reason: `line has several bills of lading (${lineBols(line).join(", ")}) — send \`bol\` to say which one this is about`,
+      });
+      continue;
+    }
+    const isCurrent = !update.bol || sameBol(update.bol, line.bol);
+    const index = isCurrent ? -1 : earlier.findIndex((s) => sameBol(s.bol, update.bol));
+    if (!isCurrent && index === -1) {
+      results.push({
+        lineId: update.lineId,
+        status: "skipped",
+        reason: `bol ${update.bol} is not on this line`,
+      });
+      continue;
+    }
+
+    const fields = isCurrent
+      ? await buildShipmentFields(line, update)
+      : await buildEarlierFields(line, earlier, index, update);
     const changed = changedKeys(line, fields);
 
     if (changed.length === 0) {
@@ -105,7 +131,7 @@ export async function writeShipmentUpdates(
 
     await applyLineFields(
       line,
-      { ...fields, shipmentStatusAt: new Date() },
+      isCurrent ? { ...fields, shipmentStatusAt: new Date() } : fields,
       {
         agent: "shipment-status",
         url: update.sourceUrl,
@@ -184,10 +210,48 @@ async function buildShipmentFields(
   return fields;
 }
 
+/**
+ * The same report, for a shipment that is no longer the line's latest: it lands on
+ * that shipment's own record. The check time moves only when something else did.
+ */
+async function buildEarlierFields(
+  line: OrderLine,
+  earlier: EarlierShipment[],
+  index: number,
+  update: ShipmentUpdateInput,
+): Promise<Record<string, unknown>> {
+  const before = earlier[index];
+  const after: EarlierShipment = {
+    ...before,
+    shipmentStatus:
+      update.status ?? normalizeCarrierStatus(update.statusText) ?? before.shipmentStatus,
+    shipmentStatusText: update.statusText ?? before.shipmentStatusText,
+    shipmentEta: update.etaDate ?? before.shipmentEta,
+    carrier: before.carrier ?? update.carrier,
+    deliveredAt: update.deliveredAt ?? before.deliveredAt,
+  };
+  if (asText([after]) === asText([before])) return {};
+  after.shipmentStatusAt = new Date().toISOString();
+
+  const fields: Record<string, unknown> = {
+    earlierShipments: earlier.map((s, i) => (i === index ? after : s)),
+  };
+  // The first delivery a line sees is what a foreign price waits for, whichever box
+  // it was.
+  if (update.deliveredAt && !line.deliveredAt) {
+    fields.deliveredAt = update.deliveredAt;
+    Object.assign(
+      fields,
+      await convertBuyPriceToIls(line, line.buyPriceForeign, line.buyCurrency, update.deliveredAt),
+    );
+  }
+  return fields;
+}
+
 /** The fields whose value would actually move, compared the way applyLineFields does. */
 function changedKeys(line: OrderLine, fields: Record<string, unknown>): string[] {
   return Object.keys(fields).filter((k) => {
     const before = line[k as keyof OrderLine];
-    return String(before ?? "") !== String(fields[k] ?? "");
+    return asText(before) !== asText(fields[k]);
   });
 }

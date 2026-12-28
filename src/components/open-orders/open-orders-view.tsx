@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { deleteLine, setLineOpen, setManualStatus } from "@/app/actions/orders";
 import { LateDeliveryBadge } from "@/components/lines/late-delivery-badge";
 import { BolSyncButton } from "./bol-sync-button";
+import { EarlierBols } from "@/components/lines/earlier-bols";
 import { LineEditSheet } from "@/components/lines/line-edit-sheet";
 import { ReceivedDate } from "@/components/lines/received-date";
 import {
@@ -40,10 +41,13 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { LineRow } from "@/db/queries";
-import { formatDate, formatILS, formatNumber } from "@/lib/format";
+import { formatDate, formatILS } from "@/lib/format";
 import { lineStatus, type LineStatus } from "@/lib/status";
 import { lineValue } from "@/lib/profit";
+import { lineBols } from "@/lib/shipments";
 import { cn } from "@/lib/utils";
+import { AddBolButton } from "./add-bol-button";
+import { QuantityCell } from "./quantity-cell";
 import { ROW_TINTS, StatusDot, StatusLegend } from "./status-dot";
 
 const STATUS_FILTERS: { value: string; label: string }[] = [
@@ -138,7 +142,7 @@ export function OpenOrdersView({
         line.pn,
         line.poNumber,
         line.supplier,
-        line.bol,
+        ...lineBols(line),
       ].some((v) => v?.toLowerCase().includes(q));
     });
   }, [withStatus, search, statusFilter]);
@@ -295,7 +299,7 @@ export function OpenOrdersView({
                     <TableHead>מס&apos; הזמנה</TableHead>
                     <TableHead>תאריך הזמנה</TableHead>
                     <TableHead>P/N</TableHead>
-                    <TableHead>כמות</TableHead>
+                    <TableHead>סופק / הוזמן</TableHead>
                     <TableHead>שווי</TableHead>
                     <TableHead>הזמנת רכש</TableHead>
                     <TableHead>ספק</TableHead>
@@ -322,7 +326,9 @@ export function OpenOrdersView({
                           <span className="block text-xs text-muted-foreground">{line.sku}</span>
                         )}
                       </TableCell>
-                      <TableCell dir="ltr" className="text-end">{formatNumber(line.qty)}</TableCell>
+                      <TableCell>
+                        <QuantityCell line={line} />
+                      </TableCell>
                       <TableCell dir="ltr" className="text-end whitespace-nowrap">
                         {formatILS(lineValue(line))}
                       </TableCell>
@@ -350,8 +356,10 @@ export function OpenOrdersView({
                             <LateDeliveryBadge line={line} />
                           </div>
                         ) : (
-                          "—"
+                          !line.isOpen && "—"
                         )}
+                        <EarlierBols line={line} />
+                        {line.isOpen && <AddBolButton line={line} />}
                       </TableCell>
                       <TableCell dir="ltr" className="text-end whitespace-nowrap">
                         {formatDate(line.contractDueDate)}
@@ -389,7 +397,10 @@ export function OpenOrdersView({
                     </div>
                     <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
                       <span>הזמנה: <bdi dir="ltr">{line.orderNumber}</bdi></span>
-                      <span>כמות: <bdi dir="ltr">{formatNumber(line.qty)}</bdi></span>
+                      <div className="flex items-start gap-1">
+                        <span className="py-0.5">סופק:</span>
+                        <QuantityCell line={line} />
+                      </div>
                       <span>
                         נקלטה: <bdi dir="ltr">{formatDate(line.receivedDate)}</bdi>
                         {line.orderDate === null && " (לפי קליטה)"}
@@ -404,7 +415,12 @@ export function OpenOrdersView({
                           {line.bolSource === "auto" && " · אוטומטי"}
                         </span>
                       )}
-                      {line.deliveredAt && (
+                      <div className="col-span-2 flex flex-col items-start">
+                        <EarlierBols line={line} />
+                        {line.isOpen && <AddBolButton line={line} />}
+                      </div>
+                      {/* With a further shipment on its way, the date is the last one's. */}
+                      {line.deliveredAt && line.shipmentStatus !== "in_transit" && !awaitingNews(line) && (
                         <span className="col-span-2 flex items-center gap-1.5">
                           נמסר: <bdi dir="ltr">{formatDate(line.deliveredAt)}</bdi>
                           <LateDeliveryBadge line={line} />
@@ -453,6 +469,11 @@ export function OpenOrdersView({
       </AlertDialog>
     </div>
   );
+}
+
+/** A shipment was added after the delivered one, and nothing is known about it yet. */
+function awaitingNews(line: LineRow): boolean {
+  return line.shipmentStatus === null && (line.earlierShipments ?? []).length > 0;
 }
 
 function StatCard({ label, value, alert }: { label: string; value: number; alert?: boolean }) {

@@ -16,6 +16,7 @@
  * the trend showed an empty August while /monthly listed August's rows.
  */
 import { hasBol } from "./bol";
+import type { EarlierShipment } from "./shipments";
 import { HEBREW_MONTHS } from "./format";
 import type { MailUpdateCounts } from "./mail-updates";
 import { lineProfit, lineValue } from "./profit";
@@ -28,6 +29,9 @@ export interface DashboardLine {
   customerName: string;
   supplier: string | null;
   qty: string | null;
+  qtySupplied: string | null;
+  qtySuppliedSource: string | null;
+  earlierShipments: EarlierShipment[] | null;
   unitPrice: string | null;
   buyPrice: string | null;
   shippingCost: string | null;

@@ -42,6 +42,16 @@ const optionalNumeric = z
   .nullish()
   .transform((v) => parseNumericString(v));
 
+/** Empty is null; anything else must be a plain quantity, zero or more. */
+const quantityField = (label: string) =>
+  z
+    .string()
+    .trim()
+    .max(40)
+    .nullish()
+    .transform((v) => (v ? v.replace(/,/g, "") : null))
+    .refine((v) => v === null || /^\d+(\.\d+)?$/.test(v), `${label}: יש להזין מספר, 0 או יותר`);
+
 const optionalIsoDate = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/)
@@ -87,6 +97,7 @@ export const manualFieldsInput = z.object({
   carrier: optionalText,
   notes: optionalText,
   qty: optionalNumeric,
+  qtySupplied: quantityField("כמות מסופקת"),
   unitPrice: optionalNumeric,
   contractDueDate: optionalIsoDate,
   deliveredAt: optionalIsoDate,
@@ -95,6 +106,24 @@ export const manualFieldsInput = z.object({
     .nullish()
     .or(z.literal(""))
     .transform((s) => (s ? s : null)),
+});
+
+/** The quantity popover on the open-orders screen: these two fields and no other. */
+export const lineQuantitiesInput = z.object({
+  lineId: z.number().int().positive(),
+  qty: quantityField("כמות מוזמנת"),
+  qtySupplied: quantityField("כמות מסופקת"),
+});
+
+/** Another waybill for a line, added by hand on the open-orders screen. */
+export const lineBolInput = z.object({
+  lineId: z.number().int().positive(),
+  bol: z
+    .string()
+    .trim()
+    .max(200)
+    .refine((v) => /[A-Za-z0-9]/.test(v), "יש להזין מספר שטר מטען"),
+  carrier: optionalText,
 });
 
 /** No currency on the document means shekels. */
@@ -331,6 +360,8 @@ export const bolMatchInput = z
 export const shipmentUpdateInput = z
   .object({
     lineId: z.number().int().positive(),
+    /** The waybill this is about, as the worklist gave it. Required once a line has several. */
+    bol: optionalText,
     status: z
       .enum(SHIPMENT_STATUSES)
       .nullish()

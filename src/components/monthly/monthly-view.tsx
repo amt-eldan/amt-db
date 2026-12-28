@@ -26,6 +26,7 @@ import {
 } from "@/lib/shipment-status";
 import { cn } from "@/lib/utils";
 import { MonthlySummaryTable, type MonthlyComputedRow } from "./monthly-summary-table";
+import { lineBols } from "@/lib/shipments";
 
 /** The Hebrew label for the export; blank rather than a raw enum for an unknown status. */
 function shipmentStatusLabel(status: string | null): string {
@@ -73,7 +74,7 @@ export function MonthlyView({
             row.sku,
             row.poNumber,
             row.supplier,
-            row.bol,
+            ...lineBols(row),
             row.notes,
           ].some((v) => v?.toLowerCase().includes(q)),
       )
@@ -159,7 +160,7 @@ export function MonthlyView({
       row.shippingCost,
       row.sale?.toFixed(2),
       row.profit === null ? "ממתין" : row.profit.toFixed(2),
-      row.bol,
+      lineBols(row).join(", "),
       row.carrier,
       shipmentStatusLabel(row.shipmentStatus),
       row.shipmentStatusText,

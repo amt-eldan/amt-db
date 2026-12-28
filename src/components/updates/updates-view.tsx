@@ -22,6 +22,7 @@ import {
 } from "@/lib/mail-updates";
 import { normalizeTracking } from "@/lib/courier-match";
 import { cn } from "@/lib/utils";
+import { lineBols } from "@/lib/shipments";
 
 type KindFilter = MailUpdateKind | "all";
 
@@ -182,7 +183,7 @@ function UpdateCard({
   const openLines = update.lines.filter((l) => l.isOpen);
   // For a bill of lading: which of the order's open lines now carry it.
   const bolKey = normalizeTracking(update.bol);
-  const carrying = bolKey ? openLines.filter((l) => normalizeTracking(l.bol) === bolKey).length : 0;
+  const carrying = bolKey ? openLines.filter((l) => lineBols(l).some((b) => normalizeTracking(b) === bolKey)).length : 0;
 
   return (
     <Card className={cn("py-3", handled && "opacity-60")}>

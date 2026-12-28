@@ -26,6 +26,8 @@ import {
   type MailUpdateCounts,
 } from "@/lib/mail-updates";
 import { monthRange } from "@/lib/format";
+import { isFullySupplied } from "@/lib/supplied-qty";
+import { awaitsNextBol, lineBols, mayAddBol, type EarlierShipment } from "@/lib/shipments";
 import {
   courierInvoiceDraft,
   courierShipmentInput,
@@ -46,6 +48,10 @@ export interface LineRow {
   pn: string | null;
   sku: string | null;
   qty: string | null;
+  /** Supplied so far; null when nobody recorded it. See lib/supplied-qty. */
+  qtySupplied: string | null;
+  /** 'manual' | 'document' — a person's figure, or the supplier's invoices. */
+  qtySuppliedSource: string | null;
   unitPrice: string | null;
   poNumber: string | null;
   supplier: string | null;
@@ -64,6 +70,8 @@ export interface LineRow {
   shipmentStatusText: string | null;
   shipmentEta: string | null;
   deliveredAt: string | null;
+  /** The shipments before the one `bol` names — see lib/shipments. */
+  earlierShipments: EarlierShipment[] | null;
   /** Unit buy price in `buyCurrency`, unconverted. */
   buyPriceForeign: string | null;
   buyCurrency: string | null;
@@ -113,6 +121,8 @@ const lineColumns = {
   pn: orderLines.pn,
   sku: orderLines.sku,
   qty: orderLines.qty,
+  qtySupplied: orderLines.qtySupplied,
+  qtySuppliedSource: orderLines.qtySuppliedSource,
   unitPrice: orderLines.unitPrice,
   poNumber: orderLines.poNumber,
   supplier: orderLines.supplier,
@@ -130,6 +140,7 @@ const lineColumns = {
   shipmentStatusText: orderLines.shipmentStatusText,
   shipmentEta: orderLines.shipmentEta,
   deliveredAt: orderLines.deliveredAt,
+  earlierShipments: orderLines.earlierShipments,
   buyPriceForeign: orderLines.buyPriceForeign,
   buyCurrency: orderLines.buyCurrency,
   fxRate: orderLines.fxRate,
@@ -192,6 +203,10 @@ export type OpenStatusRow = Pick<
   | "deliveryUpdate"
   | "notes"
   | "contractDueDate"
+  | "qty"
+  | "qtySupplied"
+  | "qtySuppliedSource"
+  | "earlierShipments"
 >;
 
 /**
@@ -199,7 +214,7 @@ export type OpenStatusRow = Pick<
  *
  * The "late" count depends on lineStatus(), whose priority rules must stay in one
  * place rather than being reimplemented in SQL — so the rows are still counted in
- * JS, but seven columns of them instead of all twenty-five. Queried separately from
+ * JS, but eleven columns of them instead of all twenty-five. Queried separately from
  * getLines so the cards keep showing open-line figures while the archive is on
  * screen.
  */
@@ -213,6 +228,10 @@ export async function getOpenStatusRows(): Promise<OpenStatusRow[]> {
       deliveryUpdate: orderLines.deliveryUpdate,
       notes: orderLines.notes,
       contractDueDate: orderLines.contractDueDate,
+      qty: orderLines.qty,
+      qtySupplied: orderLines.qtySupplied,
+      qtySuppliedSource: orderLines.qtySuppliedSource,
+      earlierShipments: orderLines.earlierShipments,
     })
     .from(orderLines)
     .innerJoin(orders, eq(orderLines.orderId, orders.id))
@@ -268,10 +287,13 @@ export interface BolWorklistRow {
   poNumber: string | null;
   supplier: string | null;
   contractDueDate: string | null;
+  /** Numbers the line already carries or a person took off it: not what is being looked for. */
+  knownBols: string[];
 }
 
 /**
- * Open lines that still have no bill of lading, each with the keys the external
+ * Open lines that still have no bill of lading — or whose goods are known to have been
+ * supplied only in part, so the rest is waiting for a number of its own — each with the keys the external
  * tracking agent searches the mailbox by (PO number, P/N, order number,
  * supplier). This is what turns a blind inbox scan into a targeted lookup: the
  * agent is told which lines need a number and echoes back the lineId, so a match
@@ -281,8 +303,11 @@ export interface BolWorklistRow {
  * partial run still covers the lines that matter.
  */
 export async function getBolWorklist(): Promise<BolWorklistRow[]> {
-  return db
+  const rows = await db
     .select({
+      bol: orderLines.bol,
+      earlierShipments: orderLines.earlierShipments,
+      dismissedBols: orderLines.dismissedBols,
       lineId: orderLines.id,
       orderNumber: orders.orderNumber,
       customer: customers.name,
@@ -298,11 +323,19 @@ export async function getBolWorklist(): Promise<BolWorklistRow[]> {
     .where(
       and(
         eq(orderLines.isOpen, true),
-        sql`coalesce(trim(${orderLines.bol}), '') = ''`,
+        // The second half is awaitsNextBol (lib/shipments), in SQL.
+        sql`(coalesce(trim(${orderLines.bol}), '') = '' or (
+          ${orderLines.qtySupplied} > 0
+          and ${orderLines.qtySupplied} < ${orderLines.qty}
+        ))`,
         sql`${orderLines.manualStatus} is distinct from 'הגיע'`,
       ),
     )
     .orderBy(sql`${orderLines.contractDueDate} asc nulls last`, asc(orderLines.id));
+  return rows.map(({ bol, earlierShipments, dismissedBols, ...row }) => ({
+    ...row,
+    knownBols: [...lineBols({ bol, earlierShipments }), ...(dismissedBols ?? [])],
+  }));
 }
 
 /**
@@ -345,10 +378,14 @@ export interface ShipmentWorklistRow {
  * Oldest observation first (`shipment_status_at nulls first`), so a run that only
  * gets through part of the list always spends its budget on the most stale rows —
  * and a shipment we have never checked outranks one checked this morning.
+ *
+ * A line whose goods came in several boxes gives one row per box still on its way,
+ * all with the same `lineId` and each with its own `bol`.
  */
 export async function getShipmentWorklist(limit = 200): Promise<ShipmentWorklistRow[]> {
-  return db
+  const rows = await db
     .select({
+      earlierShipments: orderLines.earlierShipments,
       lineId: orderLines.id,
       bol: sql<string>`${orderLines.bol}`,
       carrier: orderLines.carrier,
@@ -371,13 +408,32 @@ export async function getShipmentWorklist(limit = 200): Promise<ShipmentWorklist
       and(
         eq(orderLines.isOpen, true),
         sql`coalesce(trim(${orderLines.bol}), '') <> ''`,
-        sql`coalesce(${orderLines.shipmentStatus}, '') <> 'delivered'`,
+        sql`(coalesce(${orderLines.shipmentStatus}, '') <> 'delivered'
+          or jsonb_array_length(coalesce(${orderLines.earlierShipments}, '[]'::jsonb)) > 0)`,
         // A line a human already closed by hand needs no more carrier lookups.
         sql`${orderLines.manualStatus} is distinct from 'הגיע'`,
       ),
     )
-    .orderBy(sql`${orderLines.shipmentStatusAt} asc nulls first`, asc(orderLines.id))
-    .limit(limit);
+    .orderBy(asc(orderLines.id));
+
+  const checkedAt = (row: ShipmentWorklistRow) => row.shipmentStatusAt?.getTime() ?? 0;
+  return rows
+    .flatMap(({ earlierShipments, ...row }): ShipmentWorklistRow[] => [
+      row,
+      ...(earlierShipments ?? []).map((s) => ({
+        ...row,
+        bol: s.bol,
+        carrier: s.carrier,
+        shipmentStatus: s.shipmentStatus,
+        shipmentStatusAt: s.shipmentStatusAt ? new Date(s.shipmentStatusAt) : null,
+        shipmentStatusText: s.shipmentStatusText,
+        shipmentEta: s.shipmentEta,
+        deliveredAt: s.deliveredAt,
+      })),
+    ])
+    .filter((row) => row.shipmentStatus !== "delivered")
+    .sort((a, b) => checkedAt(a) - checkedAt(b) || a.lineId - b.lineId)
+    .slice(0, limit);
 }
 
 /**
@@ -413,8 +469,12 @@ export async function getPoCandidateLines(): Promise<PoCandidateLine[]> {
 }
 
 export async function getBolCandidateLines(): Promise<BolCandidateLine[]> {
-  return db
+  const rows = await db
     .select({
+      qty: orderLines.qty,
+      qtySupplied: orderLines.qtySupplied,
+      qtySuppliedSource: orderLines.qtySuppliedSource,
+      earlierShipments: orderLines.earlierShipments,
       lineId: orderLines.id,
       orderNumber: orders.orderNumber,
       pn: orderLines.pn,
@@ -428,6 +488,13 @@ export async function getBolCandidateLines(): Promise<BolCandidateLine[]> {
     .from(orderLines)
     .innerJoin(orders, eq(orderLines.orderId, orders.id))
     .orderBy(asc(orderLines.id));
+  return rows.map(({ qty, qtySupplied, qtySuppliedSource, earlierShipments, ...line }) => ({
+    ...line,
+    earlierBols: (earlierShipments ?? []).map((s) => s.bol),
+    awaitsNext: awaitsNextBol({ ...line, qty, qtySupplied }),
+    mayAdd: mayAddBol({ ...line, qty, qtySupplied, qtySuppliedSource }),
+    invoicedInFull: isFullySupplied({ qty, qtySupplied }),
+  }));
 }
 
 export interface SupplierInvoiceRow {
@@ -717,6 +784,7 @@ export async function getCourierLineOptions(): Promise<CourierLineOption[]> {
       // because matching runs on this exact row set — see matchShipmentsToLines.
       supplier: orderLines.supplier,
       bol: orderLines.bol,
+      earlierShipments: orderLines.earlierShipments,
       shippingCost: orderLines.shippingCost,
       orderDate: orders.orderDate,
       isOpen: orderLines.isOpen,
@@ -809,6 +877,8 @@ export interface PoWatchLine {
   pn: string | null;
   qty: string | null;
   bol: string | null;
+  /** Numbers of earlier shipments on the line, when it came in several. */
+  earlierBols: string[];
   contractDueDate: string | null;
   shipmentStatus: string | null;
 }
@@ -839,6 +909,7 @@ export async function getPoWatchlist(): Promise<PoWatchEntry[]> {
       pn: orderLines.pn,
       qty: orderLines.qty,
       bol: orderLines.bol,
+      earlierShipments: orderLines.earlierShipments,
       contractDueDate: orderLines.contractDueDate,
       shipmentStatus: orderLines.shipmentStatus,
     })
@@ -876,6 +947,7 @@ export async function getPoWatchlist(): Promise<PoWatchEntry[]> {
       pn: row.pn,
       qty: row.qty,
       bol: row.bol,
+      earlierBols: (row.earlierShipments ?? []).map((s) => s.bol),
       contractDueDate: row.contractDueDate,
       shipmentStatus: row.shipmentStatus,
     });
@@ -911,6 +983,7 @@ export interface MailUpdateLine {
   customerName: string;
   pn: string | null;
   bol: string | null;
+  earlierShipments: EarlierShipment[] | null;
   isOpen: boolean;
 }
 
@@ -976,6 +1049,7 @@ export async function getMailUpdates(
       customerName: customers.name,
       pn: orderLines.pn,
       bol: orderLines.bol,
+      earlierShipments: orderLines.earlierShipments,
       isOpen: orderLines.isOpen,
     })
     .from(orderLines)
@@ -997,12 +1071,13 @@ export async function getMailUpdates(
     return {
       ...u,
       supplier: onPo.find((l) => l.supplier)?.supplier ?? null,
-      lines: onPo.map(({ lineId, orderNumber, customerName, pn, bol, isOpen }) => ({
+      lines: onPo.map(({ lineId, orderNumber, customerName, pn, bol, earlierShipments, isOpen }) => ({
         lineId,
         orderNumber,
         customerName,
         pn,
         bol,
+        earlierShipments,
         isOpen,
       })),
     };

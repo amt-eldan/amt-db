@@ -23,6 +23,7 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { orderLines, type OrderLine } from "@/db/schema";
 import { applyLineFields } from "./line-fields";
+import { dismissBol } from "./shipments";
 import type { BolCorrectionInput } from "./validation";
 
 export interface BolCorrectionResult {
@@ -80,6 +81,7 @@ export async function correctBols(
       shipmentStatusAt: null,
       shipmentStatusText: null,
       shipmentEta: null,
+      ...(line.bol?.trim() && { dismissedBols: dismissBol(line, line.bol) }),
     };
     if (c.carrier) fields.carrier = c.carrier;
     else if (!to) fields.carrier = null;

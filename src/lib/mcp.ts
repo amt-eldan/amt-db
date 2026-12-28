@@ -48,12 +48,12 @@ const INSTRUCTIONS = `שרת ההזמנות של AMT. יש כאן שתי משי�
 **א. איפה נמצאים המשלוחים שכבר יש להם שטר מטען**
 1. קרא ל-shipment_worklist. כל שורה מגיעה עם bol, carrier, ומתי נבדקה לאחרונה (הישנות ראשונות).
 2. לכל שטר מטען — היכנס לאתר המעקב של הספקית (FedEx / DHL / UPS) וקרא את הסטטוס האמיתי.
-3. דווח ב-shipment_update: status, ו-deliveredAt **רק** כשהספקית אומרת שהמשלוח נמסר ונוקבת בתאריך. sourceUrl = הדף שקראת.
+3. דווח ב-shipment_update: status, ו-deliveredAt **רק** כשהספקית אומרת שהמשלוח נמסר ונוקבת בתאריך. sourceUrl = הדף שקראת. **שלח תמיד גם את ה-bol שבדקת** — לשורה שהגיעה בכמה משלוחים יש כמה שטרות (אותו lineId, bol שונה), ובלעדיו העדכון יידחה.
 
 **חשוב מאוד: שטר מטען הוא לא מסירה.** שורה נצבעת ירוק רק כשמגיע status=delivered מהספקית. אל תדווח delivered על "out for delivery" או "arrived at facility".
 
 **ב. שטרי מטען חדשים בתיבת המייל**
-4. קרא ל-bol_worklist — השורות הפתוחות שחסר בהן שטר מטען, כל אחת עם מפתחות החיפוש שלה.
+4. קרא ל-bol_worklist — השורות הפתוחות שחסר בהן שטר מטען, כל אחת עם מפתחות החיפוש שלה. שורה עם knownBols: המספרים האלה כבר רשומים בה (סופקה חלקית, ומחפשים את השטר **של היתרה**) או שאדם הסיר אותם. אל תדווח אותם שוב.
 5. חפש במייל לפי סדר העדיפות: poNumber (הזמנת הרכש שלנו לספק — האות החזק ביותר) ← pn (מק"ט היצרן) ← orderNumber (משני, הספק לרוב לא מכיר אותו) ← supplier (אישוש בלבד). חפש גם בקבצים המצורפים (packing list, חשבונית) — לעיתים מספר הזמנת הרכש מופיע רק שם.
 6. דווח ב-bol_submit_matches עם ה-lineId מה-worklist. מייל אחד שמכסה כמה פריטים → כמה התאמות, אחת לכל lineId, עם אותו sourceEmailId.
    **מייל שמזהה משלוח לפי מספר הזמנת רכש בלבד** ("PO 4500012345 shipped, AWB 9860064911") — אפשר לשלוח התאמה אחת עם poNumber בלי lineId, והשרת ירשום את שטר המטען על **כל** השורות הפתוחות של אותה הזמנת רכש שעדיין חסר להן. משלוח חלקי שמפרט פריטים — שלח pn לכל פריט.
@@ -76,7 +76,7 @@ const INSTRUCTIONS = `שרת ההזמנות של AMT. יש כאן שתי משי�
 # מחירי קנייה — משימה נפרדת, פעם ביום
 במשימה הזאת לא קוראים ולא כותבים שטרי מטען, ולא נכנסים לאתרי מעקב.
 1. קרא ל-price_worklist — הזמנות הרכש שצריך לחפש להן מסמכים, עם המק"טים והכמויות, ועם המסמכים שכבר נקלטו (recordedDocuments — אין צורך לשלוח אותם שוב).
-2. חפש במייל לפי כל מספר הזמנת רכש, בגוף המייל ובקבצים המצורפים, כולל דואר יוצא. להזמנה שכבר יש לה מסמכים מספיק לחפש בשבוע האחרון. המסמכים: חשבונית ספק (invoice), Proforma (proforma), אישור הזמנה של הספק (order_confirmation), הזמנת הרכש שלנו לספק (purchase_order), חשבונית זיכוי (credit_note).
+2. חפש במייל לפי כל מספר הזמנת רכש, בגוף המייל ובקבצים המצורפים, כולל דואר יוצא. להזמנה שכבר יש לה מסמכים מספיק לחפש בשבוע האחרון. **כל עוד awaitingInvoice=true — המשך לחפש חשבוניות ספק נוספות, גם אם המחיר כבר ידוע** (מהזמנת הרכש או מחשבונית קודמת): הכמות המסופקת מתעדכנת רק מחשבוניות. המסמכים: חשבונית ספק (invoice — גם כל חשבונית חלקית; מהכמויות שבהן מתעדכנת הכמות המסופקת), Proforma (proforma), אישור הזמנה של הספק (order_confirmation), הזמנת הרכש שלנו לספק (purchase_order), חשבונית זיכוי (credit_note).
    **הזמנה שהתקבלה מלקוח היא לא מקור למחיר קנייה** — המחיר בה הוא מחיר המכירה. גם הצעת מחיר וחשבונית של חברת שילוח לא שולחים.
 3. פתח את המסמך עצמו והעתק ממנו כמו שהוא: מספר, תאריך המסמך, מטבע, **כל** השורות (גם של הזמנות רכש אחרות — החלוקה של העלויות תלויה בהן), והעלויות הנוספות. דווח ב-price_submit_documents.
    - unitPrice הוא מחיר ל**יחידה אחת**. אם המסמך מתמחר ל-100 או ל-1000 — חלק. שלח גם lineTotal כמו שהוא מודפס, והשרת יבדוק את עצמו.
@@ -125,6 +125,7 @@ export const TOOLS: McpTool[] = [
     title: "רשימת שורות שחסר בהן שטר מטען",
     description:
       "Returns the open order lines that still have no bill of lading, most urgent first, each with the keys to search the mailbox by. " +
+      "Also returned: lines supplied only in part — the rest needs a further bill of lading. `knownBols` lists numbers already on the line or removed from it by a person; never report those, look for a different one. " +
       "Search-key priority: poNumber (our purchase order to the supplier — the strongest signal, it appears on their shipping confirmations) → " +
       "pn (manufacturer part number; repeats across orders, so it does not identify a line on its own) → " +
       "orderNumber (secondary — the supplier usually does not know it) → supplier (corroboration only: sender domain or name). " +
@@ -139,10 +140,10 @@ export const TOOLS: McpTool[] = [
       "Writes bills of lading found in the mailbox onto their lines. Send one object or an array under `matches`; " +
       "`lineId` should be one received from bol_worklist; when the email belongs to no line on the worklist, leave it out and send the keys the email quotes " +
       "(`poNumber` / `pn` / `orderNumber`) instead and the server resolves the line itself. " +
-      "A match with `poNumber` and no `pn` is a whole purchase order shipped under one waybill: it is written onto EVERY open line of that PO still missing a bill of lading. " +
+      "A match with `poNumber` and no `pn` is a whole purchase order shipped under one waybill: it is written onto EVERY open line of that PO still missing a bill of lading; when none is missing one, it is added as a further shipment to the lines that may still receive goods. " +
       "For a partial shipment that lists its items, send one match per item with its `pn`. Include `sourceEmailId` and `sourceQuote` — every write is audited with them, " +
       "which is what makes an automatic write reviewable afterwards. " +
-      "The write is guarded and reports what it refused: a P/N matching more than one open line is reported rather than guessed, an existing bill of lading is never overwritten (a different value comes back as needing manual review), " +
+      "The write is guarded and reports what it refused: a P/N matching more than one open line is reported rather than guessed, an existing bill of lading is never overwritten (a different value for a line that may still receive goods is ADDED as its next shipment and the earlier one is kept; once the whole quantity was supplied it comes back as needing manual review), a number a person removed is not put back, " +
       "closed lines are skipped, and a match with confidence below 0.5 is skipped rather than guessed. A match without `confidence` is taken as asserted by the agent. " +
       "Returns { ok, written, skipped, results } — report the skips in the daily summary so a human can finish them.",
     inputSchema: {
@@ -160,6 +161,7 @@ export const TOOLS: McpTool[] = [
     description:
       "Returns the open lines that DO have a bill of lading and whose shipment has not been confirmed delivered yet — the shipments to go and check on. " +
       "Least-recently-checked first (a shipment never checked comes before one checked this morning), so a partial run always spends itself on the most stale rows. " +
+      "A line shipped in several boxes returns one row per box still on its way: same `lineId`, different `bol`. " +
       "Each row carries `bol` and `carrier` to look up, and `shipmentStatusAt` so you can see when it was last read. " +
       "This is the counterpart of bol_worklist: that one asks which lines still need a tracking number, this one asks where the numbers we hold have got to. " +
       "Lines already delivered, closed, or marked arrived by hand are not returned.",
@@ -181,6 +183,7 @@ export const TOOLS: McpTool[] = [
     title: "עדכון סטטוס משלוח",
     description:
       "Reports where a shipment has got to, for a line that already holds a bill of lading. Send one object or an array under `updates`; `lineId` is required and comes from shipment_worklist. " +
+      "Always send the row's `bol` too: a line shipped in several boxes has several, and an update that does not say which one is refused. " +
       "`status` is the normalized state — 'in_transit' | 'delivered' | 'exception' — and is preferred over prose; send the carrier's own wording in `statusText` too and it is kept for a human to read. " +
       "**'delivered' is the only thing that turns a row green, so send it only when the carrier says the goods were handed over** — not for 'out for delivery', not for 'arrived at facility'. " +
       "Send `deliveredAt` (yyyy-mm-dd) with the date the CARRIER states, never today's date: for a line no supplier document has priced it dates the exchange rate, so a wrong date is a wrong profit figure. " +
@@ -249,7 +252,8 @@ export const TOOLS: McpTool[] = [
     title: "הזמנות רכש לחיפוש מחירי קנייה",
     description:
       "For the separate purchase-price task only. Returns the purchase orders whose prices are kept up to date from supplier documents — orders received since " +
-      `${PRICE_UPDATE_FROM}, open or closed, delivered or not — those without a supplier invoice first. ` +
+      `${PRICE_UPDATE_FROM}, open or closed, delivered or not — those still owed goods first. ` +
+      "`awaitingInvoice` true means the supplier has not invoiced the whole quantity: keep looking for further invoices even when the price is already known, because the supplied quantity comes from invoices only. " +
       "Each has its supplier, its lines (P/N, quantity, whose price is on the line and from what kind of document) and `recordedDocuments`, the documents already read. " +
       "Search the mailbox by each `poNumber` (body, subject, attachments, sent mail) and report the documents found with price_submit_documents.",
     inputSchema: { type: "object", properties: {}, additionalProperties: false },
@@ -266,6 +270,7 @@ export const TOOLS: McpTool[] = [
       "Put charges outside the item lines in `charges`: kind 'shipping' for freight, 'other' for fees, packing and handling, a discount as a negative 'other'. Never send VAT. `totalBeforeVat` is the total before VAT. " +
       "Do not convert, split or average anything; send null for a value you cannot read clearly. " +
       "The server picks the governing document (invoice, then pro-forma, confirmation, purchase order), averages several invoices, splits charges by value, records freight as a shipping cost and converts at the Bank of Israel rate of the document date. " +
+      "Invoice quantities also set how much of each line was supplied, so send `qty` exactly as printed and send EVERY partial invoice. " +
       "A price a person typed is never replaced. Sending the same document again is harmless. " +
       "Returns { ok, documents, updated, waitingForRate, alerts, failed }.",
     inputSchema: {

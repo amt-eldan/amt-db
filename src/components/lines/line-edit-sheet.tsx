@@ -36,6 +36,7 @@ const AUTO = "__auto__";
 function formFrom(line: LineRow): Record<string, string> {
   return {
     qty: line.qty ?? "",
+    qtySupplied: line.qtySupplied ?? "",
     unitPrice: line.unitPrice ?? "",
     poNumber: line.poNumber ?? "",
     supplier: line.supplier ?? "",
@@ -115,8 +116,11 @@ export function LineEditSheet({
         </SheetHeader>
 
         <div className="grid grid-cols-2 gap-3 px-4 pb-4">
-          <Field label="כמות">
+          <Field label="כמות מוזמנת">
             <Input dir="ltr" inputMode="decimal" value={form.qty ?? ""} onChange={(e) => set("qty", e.target.value)} />
+          </Field>
+          <Field label="כמות מסופקת">
+            <Input dir="ltr" inputMode="decimal" value={form.qtySupplied ?? ""} onChange={(e) => set("qtySupplied", e.target.value)} />
           </Field>
           <Field label="מחיר מכירה ליח' (₪)">
             <Input dir="ltr" inputMode="decimal" value={form.unitPrice ?? ""} onChange={(e) => set("unitPrice", e.target.value)} />
@@ -182,6 +186,11 @@ export function LineEditSheet({
           </Field>
           <Field label="שטר מטען (BOL)">
             <Input dir="ltr" value={form.bol ?? ""} onChange={(e) => set("bol", e.target.value)} />
+            {line?.bol?.trim() && (
+              <p className="text-xs text-muted-foreground">
+                שינוי כאן מחליף את המספר. למשלוח נוסף: &quot;הוסף שטר&quot; במסך ההזמנות.
+              </p>
+            )}
           </Field>
           <Field label="חברת הובלה">
             <Input value={form.carrier ?? ""} onChange={(e) => set("carrier", e.target.value)} />

@@ -31,6 +31,7 @@ import {
   type GmailConfig,
 } from "./gmail";
 import { parseMessage, type ParsedEmail } from "./gmail-parse";
+import { sameBol } from "./shipments";
 import {
   bestTrackingCandidate,
   findTrackingCandidates,
@@ -230,12 +231,14 @@ function absorbMail(
     // The line's own identifiers are excluded from the search for a tracking
     // number: a ten-digit purchase order is also a valid DHL number, and handing
     // it back would be the right line with the wrong value in the field.
+    // So are the numbers it already carries: a partly supplied line is here for its
+    // next waybill, and the mail about the last one is still in the mailbox.
     const candidates = findTrackingCandidates(mail.text, {
       poNumber: line.poNumber,
       orderNumber: line.orderNumber,
       pn: line.pn,
       sku: line.sku,
-    });
+    }).filter((c) => !line.knownBols.some((known) => sameBol(known, c.bol)));
     if (candidates.length === 0) continue;
     // Two equally strong numbers in one mail are not dropped: they are kept as an
     // ambiguous finding, so the person pressing the button sees that this line's

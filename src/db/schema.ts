@@ -12,6 +12,7 @@ import {
   timestamp,
   unique,
 } from "drizzle-orm/pg-core";
+import type { EarlierShipment } from "../lib/shipments";
 
 /** drizzle has no built-in bytea; the driver hands Buffers both ways. */
 const bytea = customType<{ data: Buffer; driverData: Buffer }>({
@@ -57,7 +58,14 @@ export const orderLines = pgTable(
     lineNo: integer("line_no").notNull().default(1),
     pn: text("pn"),
     sku: text("sku"),
-    qty: numeric("qty"),
+    qty: numeric("qty"), // כמות מוזמנת — what every value and profit figure multiplies by
+    // How much of `qty` the supplier has supplied so far. NULL is "nobody said",
+    // which is not the same as 0. Feeds the row colour (lib/supplied-qty,
+    // lib/status) and never the money.
+    qtySupplied: numeric("qty_supplied"),
+    // Who said so: 'document' is the sum of the supplier's invoices and follows
+    // them; 'manual' is a person's figure, which no run replaces.
+    qtySuppliedSource: text("qty_supplied_source"), // NULL | 'manual' | 'document'
     unitPrice: numeric("unit_price"),
     poNumber: text("po_number"),
     supplier: text("supplier"),
@@ -90,6 +98,12 @@ export const orderLines = pgTable(
     // cannot live behind a rule designed to protect something written once.
     shipmentStatusText: text("shipment_status_text"),
     shipmentEta: date("shipment_eta"),
+    // The shipments before the one `bol` names, when the goods came in several
+    // boxes. Each keeps its own tracking state — see lib/shipments.
+    earlierShipments: jsonb("earlier_shipments").$type<EarlierShipment[]>(),
+    // Numbers a person took off this line. An unattended run may not put them back:
+    // the mail they came from is still in the mailbox.
+    dismissedBols: jsonb("dismissed_bols").$type<string[]>(),
     // The date the carrier says the goods were handed over. Distinct from
     // shipment_status_at, which is when *we looked* — and it is this date, not
     // ours, that picks the representative exchange rate below.

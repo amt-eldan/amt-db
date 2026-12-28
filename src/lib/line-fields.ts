@@ -3,6 +3,11 @@ import { db } from "@/db";
 import { orderLines, type OrderLine } from "@/db/schema";
 import { audit, type Actor } from "@/lib/audit";
 
+/** How two values of a field are compared: jsonb by content, the rest as printed. */
+export function asText(v: unknown): string {
+  return Array.isArray(v) ? JSON.stringify(v) : String(v ?? "");
+}
+
 /**
  * Writes already-validated field updates onto a line and records the before/after
  * diff in audit_log. Shared by the manual edit action (updateLineFields) and the
@@ -39,7 +44,7 @@ export async function applyLineFields(
   const diff: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(fields)) {
     const before = existing[k as keyof OrderLine];
-    if (String(before ?? "") !== String(v ?? "")) diff[k] = { from: before, to: v };
+    if (asText(before) !== asText(v)) diff[k] = { from: before, to: v };
   }
   if (provenance) diff.source = provenance;
   await audit("order_line", existing.id, "update", diff, actor);

@@ -21,6 +21,7 @@
  * that has always happened when a human picks a line — and only then can it be
  * written. Nothing is written on a guess.
  */
+import { lineBols, type EarlierShipment } from "./shipments";
 
 /**
  * What kind of component a charge is. Only `vat` and `discount` change any
@@ -92,6 +93,8 @@ export interface CourierLineOption {
   poNumber: string | null;
   supplier: string | null;
   bol: string | null;
+  /** Earlier shipments of the same line: their invoices are its shipping cost too. */
+  earlierShipments?: EarlierShipment[] | null;
   shippingCost: string | null;
   orderDate: string | null;
   isOpen: boolean;
@@ -470,7 +473,7 @@ export function matchShipmentsToLines(
     else map.set(key, [line]);
   };
   for (const line of [...lines].sort((a, b) => a.lineId - b.lineId)) {
-    push(byBol, normalizeTracking(line.bol), line);
+    for (const bol of new Set(lineBols(line).map(normalizeTracking))) push(byBol, bol, line);
     // By the PO's key, so "PO 4500012345" on the invoice finds a line stored as
     // 4500012345 — the same rule the bill-of-lading resolver uses.
     push(byPo, poKey(line.poNumber), line);

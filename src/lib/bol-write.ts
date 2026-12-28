@@ -3,11 +3,13 @@ import { revalidatePath } from "next/cache";
 import { db } from "@/db";
 import { getBolCandidateLines } from "@/db/queries";
 import { orderLines, type OrderLine } from "@/db/schema";
+import { hasBol } from "./bol";
 import { evaluateBolMatch, resolveBolLines, type BolMatchedBy } from "./bol-match";
 import { allocatePendingCourierShipments } from "./courier-allocate";
 import { convertBuyPriceToIls } from "./fx-apply";
 import { applyLineFields } from "./line-fields";
 import { normalizeCarrierStatus } from "./shipment-status";
+import { mayAddBol, nextShipmentFields } from "./shipments";
 import type { BolMatchInput } from "./validation";
 
 export interface BolMatchResult {
@@ -49,7 +51,8 @@ export interface BolWriteSummary {
  * The rules, all of them enforced here:
  *  - a P/N resolves to one line or none: several lines matching it is reported,
  *    never guessed. A PO number alone covers all its waiting lines.
- *  - `evaluateBolMatch` decides: known line, still open, `bol` empty, confidence
+ *  - `evaluateBolMatch` decides: known line, still open, `bol` empty (or goods
+ *    may still be on their way — then the number is added after it), confidence
  *    at or above the floor. Anything else is skipped with a reason.
  *  - a human's note in `delivery_update` is never overwritten — the carrier's
  *    wording only fills that field while it is still empty, and always lands in
@@ -106,22 +109,44 @@ export async function writeBolMatches(matches: BolMatchInput[]): Promise<BolWrit
     for (const line of found) byId.set(line.id, line);
   }
 
+  const writtenNow = new Map<number, (string | null)[]>();
   for (const { match, lineId, matchedBy } of targets) {
     const existing = byId.get(lineId);
 
-    const verdict = evaluateBolMatch(existing, match);
+    const verdict = evaluateBolMatch(
+      existing && {
+        bol: existing.bol,
+        isOpen: existing.isOpen,
+        earlierBols: (existing.earlierShipments ?? []).map((s) => s.bol),
+        dismissedBols: existing.dismissedBols ?? [],
+        // Two mails with two numbers are two shipments. Two numbers out of one mail are
+        // a contradiction for a person to look at.
+        mayAdd:
+          mayAddBol(existing) &&
+          (!writtenNow.has(lineId) ||
+            (match.sourceEmailId !== null &&
+              !writtenNow.get(lineId)!.includes(match.sourceEmailId) &&
+              !writtenNow.get(lineId)!.includes(null))),
+      },
+      match,
+    );
     if (!verdict.write) {
       results.push({ lineId, status: "skipped", matchedBy, reason: verdict.reason });
       continue;
     }
 
     const line = existing!; // evaluateBolMatch only returns write:true for a line it found
-    const fields: Record<string, unknown> = {
+    const shipment = {
       bol: match.bol,
       carrier: match.carrier,
       bolSource: "auto",
       bolConfidence: match.confidence,
     };
+    // Written only over an empty `bol` — or after the shipment that is there, which is
+    // kept as an earlier one.
+    const fields: Record<string, unknown> = hasBol(line)
+      ? nextShipmentFields(line, shipment)
+      : shipment;
 
     // The shipment is now trackable, so record where it stands. shipment_status is
     // the normalized value the /bol screen filters on; the carrier's own wording
@@ -178,6 +203,7 @@ export async function writeBolMatches(matches: BolMatchInput[]): Promise<BolWrit
     // for the same line in this batch hits the never-overwrite guard instead of
     // reading a stale empty `bol`.
     byId.set(line.id, { ...line, ...fields } as OrderLine);
+    writtenNow.set(lineId, [...(writtenNow.get(lineId) ?? []), match.sourceEmailId]);
     results.push({ lineId, status: "written", matchedBy });
   }
 

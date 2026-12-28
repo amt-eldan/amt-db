@@ -267,6 +267,67 @@ export function decideLinePrice(line: PriceLine, docs: PriceDoc[], lines: PriceL
   return { kind: "none" };
 }
 
+export type SuppliedDecision =
+  | { kind: "none" }
+  | { kind: "qty"; qty: number; latest: PriceDoc }
+  | { kind: "unclear"; reason: string; doc: PriceDoc };
+
+/**
+ * How much of a line the supplier has sent, by the quantities on its invoices — an
+ * invoice travels with the goods, while a pro-forma or a confirmation only promises
+ * them. Never more than the line ordered: what we bought beyond it is not this line's.
+ *
+ * Judged apart from the price: an invoice whose price or currency could not be read
+ * still says how many units it carried.
+ */
+export function decideSuppliedQty(
+  line: PriceLine,
+  docs: PriceDoc[],
+  lines: PriceLine[],
+): SuppliedDecision {
+  const matching = docs.filter((doc) => doc.items.some((item) => itemMatchesLine(item, line)));
+  const invoices = latestIssues(matching.filter((d) => d.docType === "invoice"));
+  const ordered = parseNumeric(line.qty);
+  if (invoices.length === 0 || ordered === null) return { kind: "none" };
+  const latest = invoices[0];
+  if (matching.some((d) => d.docType === "credit_note")) return { kind: "none" };
+
+  let invoiced = 0;
+  for (const doc of invoices) {
+    for (const item of doc.items.filter((i) => itemMatchesLine(i, line))) {
+      const { qty, unitPrice, lineTotal } = item;
+      const misread =
+        qty !== null &&
+        unitPrice !== null &&
+        lineTotal !== null &&
+        !close(qty * unitPrice, lineTotal, 0.01);
+      if (qty === null || qty <= 0 || misread) {
+        return { kind: "unclear", doc, reason: "הכמות בחשבונית לא ברורה — הכמות המסופקת לא עודכנה" };
+      }
+      invoiced += qty;
+    }
+  }
+  invoiced = round(invoiced, 6);
+
+  const siblings = sharing(line, lines);
+  const needed = siblings.map((s) => parseNumeric(s.qty));
+  if (invoices.length > 1) {
+    // Two invoices for more than was bought: one probably replaces the other.
+    const bought = siblings.map((s) => parseNumeric(s.poQty) ?? parseNumeric(s.qty));
+    if (bought.every((q) => q !== null) && invoiced > sum(bought as number[])) {
+      return { kind: "none" };
+    }
+  }
+  if (siblings.length > 1 && (needed.some((q) => q === null) || invoiced < sum(needed as number[]))) {
+    return {
+      kind: "unclear",
+      doc: latest,
+      reason: `סופקו ${invoiced} יח' לפי החשבוניות, והמק"ט מופיע בכמה שורות באותה הזמנת רכש. יש לעדכן ידנית כמות מסופקת בכל שורה.`,
+    };
+  }
+  return { kind: "qty", qty: Math.min(invoiced, ordered), latest };
+}
+
 /** The ownership columns of an order line. */
 export interface OwnedPrice {
   buyPrice: string | null;

@@ -13,9 +13,13 @@ import { poKey } from "@/lib/mail-updates";
 import { parseNumeric } from "@/lib/numeric";
 import { refreshPurchasePrices } from "@/lib/purchase-price-write";
 import { requireSession } from "@/lib/require-session";
+import { suppliedQtyFields } from "@/lib/supplied-qty";
+import { dismissBol, lineBols, nextShipmentFields, removeShipmentFields, sameBol, UNTRACKED } from "@/lib/shipments";
 import { MANUAL_STATUSES } from "@/lib/status";
 import {
   customerFromOrderNumber,
+  lineBolInput,
+  lineQuantitiesInput,
   manualFieldsInput,
   orderInput,
   type OrderInput,
@@ -159,6 +163,75 @@ export async function setManualStatus(
   return { ok: true, previous: existing.manualStatus };
 }
 
+/**
+ * Ordered and supplied quantity only, for the popover on the open-orders screen.
+ * Apart from updateLineFields because that one writes every manual field, so
+ * calling it with two would blank the rest.
+ */
+export async function setLineQuantities(input: unknown): Promise<ActionResult> {
+  await requireSession();
+  const parsed = lineQuantitiesInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "קלט לא תקין" };
+  }
+  const { lineId, ...fields } = parsed.data;
+  const [existing] = await db.select().from(orderLines).where(eq(orderLines.id, lineId));
+  if (!existing) return { ok: false, error: "השורה לא נמצאה" };
+
+  await applyLineFields(existing, {
+    ...fields,
+    ...suppliedQtyFields(existing, fields.qtySupplied),
+  });
+  // Cleared, or measured against another ordered quantity: the invoices may answer now.
+  if (existing.poNumber) await refreshPurchasePrices([existing.poNumber]);
+  revalidateLinePages();
+  return { ok: true, message: "הכמויות עודכנו" };
+}
+
+/**
+ * Another waybill on a line. The one it holds is kept as an earlier shipment, and
+ * both are tracked and matched to courier invoices from here on.
+ */
+export async function addLineBol(input: unknown): Promise<ActionResult> {
+  await requireSession();
+  const parsed = lineBolInput.safeParse(input);
+  if (!parsed.success) {
+    return { ok: false, error: parsed.error.issues[0]?.message ?? "קלט לא תקין" };
+  }
+  const { lineId, bol, carrier } = parsed.data;
+  const [existing] = await db.select().from(orderLines).where(eq(orderLines.id, lineId));
+  if (!existing) return { ok: false, error: "השורה לא נמצאה" };
+  if (!existing.isOpen) return { ok: false, error: "השורה סגורה. יש לפתוח אותה מחדש כדי להוסיף שטר מטען" };
+  if (lineBols(existing).some((b) => sameBol(b, bol))) {
+    return { ok: false, error: "שטר המטען הזה כבר רשום בשורה" };
+  }
+
+  await applyLineFields(
+    existing,
+    {
+      ...nextShipmentFields(existing, { bol, carrier, bolSource: "manual", bolConfidence: null }),
+      dismissedBols: (existing.dismissedBols ?? []).filter((b) => !sameBol(b, bol)),
+    },
+  );
+  // Its courier invoice may already be in, waiting for a line to carry the number.
+  await allocatePendingCourierShipments();
+  revalidateLinePages();
+  return { ok: true, message: "שטר המטען נוסף" };
+}
+
+/** Takes a waybill off a line; removing the latest brings back the one before it. */
+export async function removeLineBol(lineId: number, bol: string): Promise<ActionResult> {
+  await requireSession();
+  const [existing] = await db.select().from(orderLines).where(eq(orderLines.id, lineId));
+  if (!existing) return { ok: false, error: "השורה לא נמצאה" };
+  const fields = removeShipmentFields(existing, bol);
+  if (!fields) return { ok: false, error: "שטר המטען לא נמצא בשורה" };
+  // Remembered, or the next mailbox run would find the same mail and put it back.
+  await applyLineFields(existing, { ...fields, dismissedBols: dismissBol(existing, bol) });
+  revalidateLinePages();
+  return { ok: true, message: "שטר המטען הוסר" };
+}
+
 export async function updateLineFields(input: unknown): Promise<ActionResult> {
   await requireSession();
   const parsed = manualFieldsInput.safeParse(input);
@@ -172,10 +245,20 @@ export async function updateLineFields(input: unknown): Promise<ActionResult> {
 
   // Editing the BOL by hand takes ownership of it: drop the "auto" marker and
   // the agent's confidence so the UI stops flagging it as unreviewed.
-  const toWrite: Record<string, unknown> = { ...fields };
+  const toWrite: Record<string, unknown> = {
+    ...fields,
+    ...suppliedQtyFields(existing, fields.qtySupplied),
+  };
+  const quantityChanged =
+    parseNumeric(fields.qty) !== parseNumeric(existing.qty) ||
+    parseNumeric(fields.qtySupplied) !== parseNumeric(existing.qtySupplied);
   if (String(fields.bol ?? "") !== String(existing.bol ?? "")) {
     toWrite.bolSource = fields.bol ? "manual" : null;
     toWrite.bolConfidence = null;
+    // What was known about the old number says nothing about this one: left in place,
+    // a delivered status would keep the new shipment from ever being tracked.
+    Object.assign(toWrite, UNTRACKED);
+    if (existing.bol?.trim()) toWrite.dismissedBols = dismissBol(existing, existing.bol);
   }
 
   // Same idea for the shekel buy price, and it matters more: the twice-daily run
@@ -237,7 +320,7 @@ export async function updateLineFields(input: unknown): Promise<ActionResult> {
   if (keyChanged) await allocatePendingCourierShipments();
   // The documents already read may have an answer for this line now — a manual price
   // was cleared, or the line joined a purchase order whose invoice is in.
-  if (fields.poNumber && (typedShekels || foreignChanged || shippingChanged || poChanged)) {
+  if (fields.poNumber && (typedShekels || foreignChanged || shippingChanged || poChanged || quantityChanged)) {
     await refreshPurchasePrices([fields.poNumber]);
   }
   revalidateLinePages();

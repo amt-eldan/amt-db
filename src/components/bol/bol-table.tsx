@@ -15,6 +15,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import type { LineRow } from "@/db/queries";
+import { EarlierBols } from "@/components/lines/earlier-bols";
 import { hasBol } from "@/lib/bol";
 import { cn } from "@/lib/utils";
 import { formatDate, formatTimestamp } from "@/lib/format";
@@ -71,6 +72,7 @@ export function BolTable({
                   ) : (
                     <Badge variant="outline" className="text-amber-600">חסר</Badge>
                   )}
+                  <EarlierBols line={row} />
                 </TableCell>
                 <TableCell>{row.carrier ?? "—"}</TableCell>
                 <TableCell>
@@ -114,6 +116,7 @@ export function BolTable({
                   <Badge variant="outline" className="text-amber-600">חסר</Badge>
                 )}
               </div>
+              <EarlierBols line={row} />
               <div className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs text-muted-foreground">
                 <span>{row.customerName}</span>
                 <span dir="ltr" className="text-start">{row.orderNumber}</span>

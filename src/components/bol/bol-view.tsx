@@ -15,6 +15,7 @@ import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
 import type { LineRow } from "@/db/queries";
 import { hasBol } from "@/lib/bol";
+import { lineBols } from "@/lib/shipments";
 import { downloadCsv, toCsv, type CsvCell } from "@/lib/csv";
 import { formatDate } from "@/lib/format";
 import { SHIPMENT_STATUS_LABELS, asShipmentStatus } from "@/lib/shipment-status";
@@ -47,7 +48,7 @@ export function BolView({ lines }: { lines: LineRow[] }) {
         line.pn,
         line.poNumber,
         line.supplier,
-        line.bol,
+        ...lineBols(line),
         line.carrier,
         // Searchable now that it is on screen: "נתקע במכס" is a thing to look for.
         line.deliveryUpdate,
@@ -93,7 +94,7 @@ export function BolView({ lines }: { lines: LineRow[] }) {
       line.pn,
       line.poNumber,
       line.supplier,
-      line.bol,
+      lineBols(line).join(", "),
       line.carrier,
       // The Hebrew label, not the raw enum: a person reads this file.
       hasBol(line) ? statusLabel(line.shipmentStatus) : "",
@@ -224,9 +225,9 @@ export function BolView({ lines }: { lines: LineRow[] }) {
  */
 function isInAir(line: LineRow): boolean {
   if (!hasBol(line)) return false;
-  if (line.shipmentStatus === "delivered") return false;
   if (line.manualStatus === "הגיע") return false;
-  return true;
+  // Any box still on its way keeps the line in the air, not only the latest.
+  return [line, ...(line.earlierShipments ?? [])].some((s) => s.shipmentStatus !== "delivered");
 }
 
 /** The Hebrew label for a shipment status; empty for one that was never classified. */

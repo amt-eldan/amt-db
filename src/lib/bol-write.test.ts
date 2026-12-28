@@ -112,7 +112,7 @@ describe("writeBolMatches", () => {
   });
 
   it("never overwrites a bill of lading that is already there", async () => {
-    rows.set(42, line({ bol: "EXISTING123" }));
+    rows.set(42, line({ bol: "EXISTING123", qty: "10", qtySupplied: "10" }));
 
     const summary = await writeBolMatches([match()]);
 
@@ -170,7 +170,7 @@ describe("writeBolMatches", () => {
 
   it("counts a mixed batch and revalidates only when something was written", async () => {
     rows.set(42, line());
-    rows.set(43, line({ id: 43, bol: "ALREADY" }));
+    rows.set(43, line({ id: 43, bol: "ALREADY", qty: "10", qtySupplied: "10" }));
 
     const summary = await writeBolMatches([match(), match({ lineId: 43 })]);
 
@@ -180,7 +180,7 @@ describe("writeBolMatches", () => {
   });
 
   it("does not revalidate when every match was skipped", async () => {
-    rows.set(42, line({ bol: "ALREADY" }));
+    rows.set(42, line({ bol: "ALREADY", qty: "10", qtySupplied: "10" }));
 
     await writeBolMatches([match()]);
 

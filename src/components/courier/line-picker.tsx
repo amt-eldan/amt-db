@@ -15,6 +15,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import type { CourierLineOption } from "@/lib/courier-match";
 import { formatILS } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { lineBols } from "@/lib/shipments";
 
 const NO_LINE = "__none__";
 
@@ -93,7 +94,7 @@ export function LinePicker({
                   value={[
                     line.orderNumber,
                     line.pn,
-                    line.bol,
+                    ...lineBols(line),
                     line.poNumber,
                     line.customerName,
                     String(line.lineId),
@@ -124,7 +125,7 @@ export function LinePicker({
                       {line.bol && (
                         <>
                           {" · "}
-                          <bdi dir="ltr">{line.bol}</bdi>
+                          <bdi dir="ltr">{lineBols(line).join(", ")}</bdi>
                         </>
                       )}
                       {line.shippingCost && ` · משלוח: ${formatILS(line.shippingCost)}`}

@@ -1,4 +1,6 @@
 import { hasBol } from "./bol";
+import type { EarlierShipment } from "./shipments";
+import { isFullySupplied, isPartlySupplied } from "./supplied-qty";
 import { asShipmentStatus, isSettled } from "./shipment-status";
 
 export type LineStatus = "green" | "blue" | "orange" | "red" | "neutral";
@@ -13,6 +15,13 @@ export interface StatusInput {
   contractDueDate: string | null; // ISO yyyy-mm-dd
   /** Carrier's actual delivery date, when it reported one. */
   deliveredAt?: string | null; // ISO yyyy-mm-dd
+  qty: string | null;
+  /** Supplied so far; null when nobody said. */
+  qtySupplied: string | null;
+  /** 'document' when the figure is the supplier's invoices, not a person's. */
+  qtySuppliedSource: string | null;
+  /** Shipments before the current one; all of them must land before the row is green. */
+  earlierShipments: EarlierShipment[] | null;
 }
 
 export const MANUAL_STATUSES = ["הגיע", "סופק חלקי", "מאחר"] as const;
@@ -34,12 +43,21 @@ export function isPastContractDue(
 /**
  * Row status color, by priority:
  * 1. manual override: הגיע=green, סופק חלקי=orange, מאחר=red
- * 2. the carrier says it was delivered → green
- * 3. the carrier reports a problem (customs, hold, refusal) → orange
- * 4. contract due date already passed → red (late)
- * 5. BOL filled → blue (shipped, not handed over yet)
- * 6. delivery_update/notes contain "סופק" but not "לא סופק" → orange (partial)
- * 7. otherwise neutral (on track)
+ * 2. a person recorded the whole ordered quantity as supplied → green (an invoice for
+ *    all of it does not count: it says the goods were sent, not that they came)
+ * 3. the carrier says it was delivered, and no quantity is known to be missing → green
+ * 4. the carrier reports a problem (customs, hold, refusal) → orange
+ * 5. contract due date already passed → red (late)
+ * 6. part of the quantity was recorded as supplied → orange (partial)
+ * 7. BOL filled → blue (shipped, not handed over yet)
+ * 8. delivery_update/notes contain "סופק" but not "לא סופק" → orange (partial)
+ * 9. otherwise neutral (on track)
+ *
+ * With several waybills on a line, 3 needs all of them delivered and 4 needs one.
+ *
+ * **A delivered box is not a delivered order.** When it is known that only
+ * part of the quantity was supplied, the carrier's "delivered" is about that part, so it
+ * cannot turn the row green while the rest is still owed.
  *
  * **Green means the goods arrived, and only the carrier can say that.** A bill of
  * lading is a document saying a box left a warehouse; it used to turn a row green
@@ -72,11 +90,17 @@ export function lineStatus(line: StatusInput, today: Date = new Date()): LineSta
 
   const shipment = asShipmentStatus(line.shipmentStatus);
 
-  if (isSettled(shipment)) return "green";
+  if (isFullySupplied(line) && line.qtySuppliedSource !== "document") return "green";
 
-  if (shipment === "exception") return "orange";
+  const partial = isPartlySupplied(line);
+  const earlier = (line.earlierShipments ?? []).map((s) => asShipmentStatus(s.shipmentStatus));
+  if (isSettled(shipment) && earlier.every(isSettled) && !partial) return "green";
+
+  if (shipment === "exception" || earlier.includes("exception")) return "orange";
 
   if (isPastContractDue(line.contractDueDate, today)) return "red";
+
+  if (partial) return "orange";
 
   if (hasBol(line)) return "blue";
 

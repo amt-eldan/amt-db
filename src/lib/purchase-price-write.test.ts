@@ -26,7 +26,7 @@ holder.db = db;
 
 const { recordPurchaseDocuments, refreshPurchasePrices, getPriceWorklist } = await import("./purchase-price-write");
 const { purchaseDocumentInput } = await import("./validation");
-const { updateLineFields } = await import("@/app/actions/orders");
+const { setLineQuantities, updateLineFields } = await import("@/app/actions/orders");
 const { writePurchaseOrderCosts } = await import("./po-write");
 
 const PO = "4500012345";
@@ -80,9 +80,9 @@ const document = (over: Record<string, unknown> = {}) =>
 const at = (unitPrice: number, qty = 10) => ({ items: [{ pn: "ABC-1", qty, unitPrice }] });
 /** What the edit sheet sends: every field, as the line has it. */
 async function edit(id: number, over: Record<string, unknown>) {
-  const { poNumber, buyPrice, buyPriceForeign, buyCurrency, shippingCost, qty, unitPrice } = await read(id);
+  const { poNumber, buyPrice, buyPriceForeign, buyCurrency, shippingCost, qty, qtySupplied, unitPrice } = await read(id);
   const result = await updateLineFields({
-    lineId: id, poNumber, buyPrice, buyPriceForeign, buyCurrency, shippingCost, qty, unitPrice, ...over,
+    lineId: id, poNumber, buyPrice, buyPriceForeign, buyCurrency, shippingCost, qty, qtySupplied, unitPrice, ...over,
   });
   expect(result.ok).toBe(true);
 }
@@ -159,6 +159,67 @@ describe("an invoice", () => {
     expect(await read(id)).toMatchObject({ buyPrice: null, buyPriceForeign: null });
     await refreshPurchasePrices();
     expect(await read(id)).toMatchObject({ buyPrice: "7" });
+  });
+});
+
+describe("the supplied quantity", () => {
+  it("adds up the partial invoices, without waiting for a rate", async () => {
+    const id = await addLine();
+    representativeRateOn.mockResolvedValue(null);
+    await recordPurchaseDocuments([document({ docNumber: "A", ...at(2, 4) })]);
+    expect(await read(id)).toMatchObject({ qtySupplied: "4", qtySuppliedSource: "document", buyPrice: null });
+    await recordPurchaseDocuments([document({ docNumber: "B", emailId: "m2", ...at(2, 6) })]);
+    expect(await read(id)).toMatchObject({ qtySupplied: "10" });
+    expect((await refreshPurchasePrices()).updated).toEqual([]);
+  });
+
+  it("counts an invoice whose price could not be read", async () => {
+    const id = await addLine();
+    await recordPurchaseDocuments([document({ items: [{ pn: "ABC-1", qty: 4, unitPrice: null }] })]);
+    expect(await read(id)).toMatchObject({ qtySupplied: "4", buyPrice: null });
+  });
+
+  it("comes from invoices only, and keeps the order on the search list after the price is known", async () => {
+    const id = await addLine();
+    await recordPurchaseDocuments([document({ docType: "purchase_order", docNumber: PO })]);
+    expect(await read(id)).toMatchObject({ buyPrice: "7", priceDocType: "purchase_order", qtySupplied: null });
+    await recordPurchaseDocuments([document({ docNumber: "A", ...at(2, 4) })]);
+    expect(await read(id)).toMatchObject({ buyPrice: "7", qtySupplied: "4" });
+    expect(await getPriceWorklist()).toMatchObject([{ allLinesInvoiced: true, awaitingInvoice: true }]);
+    await recordPurchaseDocuments([document({ docNumber: "B", emailId: "m2", ...at(2, 6) })]);
+    expect(await read(id)).toMatchObject({ buyPrice: "7", qtySupplied: "10" });
+    expect(await getPriceWorklist()).toMatchObject([{ awaitingInvoice: false }]);
+  });
+
+  it("is not promised by a pro-forma, and never exceeds what the line ordered", async () => {
+    const id = await addLine();
+    await recordPurchaseDocuments([document({ docType: "proforma" })]);
+    expect((await read(id)).qtySupplied).toBeNull();
+    await recordPurchaseDocuments([document(at(2, 15))]);
+    expect(await read(id)).toMatchObject({ qtySupplied: "10", buyPrice: "7" });
+  });
+
+  it("typed by a person stays, raises the gap, and goes back to the invoices when cleared", async () => {
+    const id = await addLine();
+    await recordPurchaseDocuments([document({ docNumber: "A", ...at(2, 4) })]);
+    await setLineQuantities({ lineId: id, qty: "10", qtySupplied: "3" });
+    expect(await read(id)).toMatchObject({ qtySupplied: "3", qtySuppliedSource: "manual" });
+    await recordPurchaseDocuments([document({ docNumber: "B", emailId: "m2", ...at(2, 6) })]);
+    expect(await read(id)).toMatchObject({ qtySupplied: "3", buyPrice: "7" });
+    expect((await alerts()).map((a) => a.quote).join()).toContain("כמות מסופקת ידנית 3");
+    await setLineQuantities({ lineId: id, qty: "10", qtySupplied: "" });
+    expect(await read(id)).toMatchObject({ qtySupplied: "10", qtySuppliedSource: "document" });
+  });
+
+  it("is left to a person when two lines share a part number the invoice only partly covers", async () => {
+    const first = await addLine();
+    const second = await addLine();
+    await recordPurchaseDocuments([document(at(2, 12))]);
+    expect((await read(first)).qtySupplied).toBeNull();
+    expect((await alerts())[0].quote).toContain("יש לעדכן ידנית");
+    await recordPurchaseDocuments([document({ docNumber: "B", emailId: "m2", ...at(2, 8) })]);
+    expect((await read(first)).qtySupplied).toBe("10");
+    expect((await read(second)).qtySupplied).toBe("10");
   });
 });
 

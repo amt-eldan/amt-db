@@ -12,9 +12,15 @@ const { rows, applyLineFields, revalidatePath, representativeRateOn } = vi.hoist
   representativeRateOn: vi.fn(),
 }));
 
-vi.mock("drizzle-orm", () => ({ inArray: (_column: unknown, ids: number[]) => ({ ids }) }));
+vi.mock("drizzle-orm", async (original) => ({
+  ...(await original<typeof import("drizzle-orm")>()),
+  inArray: (_column: unknown, ids: number[]) => ({ ids }),
+}));
 vi.mock("next/cache", () => ({ revalidatePath }));
-vi.mock("./line-fields", () => ({ applyLineFields }));
+vi.mock("./line-fields", async (original) => ({
+  ...(await original<typeof import("./line-fields")>()),
+  applyLineFields,
+}));
 vi.mock("./fx-fetch", () => ({ representativeRateOn }));
 vi.mock("@/db", () => ({
   db: {

@@ -8,10 +8,45 @@ const base = {
   deliveryUpdate: null,
   notes: null,
   contractDueDate: null,
+  qty: "100",
+  qtySupplied: null,
+  qtySuppliedSource: null,
+  earlierShipments: null,
 };
 const today = new Date("2026-07-19T12:00:00");
 
 describe("lineStatus", () => {
+  it("waits for every waybill on the line", () => {
+    const earlier = (shipmentStatus: string | null) => [
+      {
+        bol: "OLD-1", carrier: null, bolSource: "manual", bolConfidence: null, shipmentStatus,
+        shipmentStatusAt: null, shipmentStatusText: null, shipmentEta: null, deliveredAt: null,
+      },
+    ];
+    const latest = { ...base, bol: "NEW-1", shipmentStatus: "delivered" };
+    expect(lineStatus({ ...latest, earlierShipments: earlier("delivered") }, today)).toBe("green");
+    expect(lineStatus({ ...latest, earlierShipments: earlier("in_transit") }, today)).toBe("blue");
+    expect(lineStatus({ ...latest, earlierShipments: earlier("exception") }, today)).toBe("orange");
+  });
+
+  it("colours by the supplied quantity", () => {
+    const part = { ...base, qtySupplied: "40" };
+    expect(lineStatus(part, today)).toBe("orange");
+    expect(lineStatus({ ...part, bol: "1Z999" }, today)).toBe("orange");
+    // The carrier delivered the part that was sent; the rest is still owed.
+    expect(lineStatus({ ...part, bol: "1Z999", shipmentStatus: "delivered" }, today)).toBe("orange");
+    // What is missing is late like anything else.
+    expect(lineStatus({ ...part, contractDueDate: "2020-01-01" }, today)).toBe("red");
+    expect(lineStatus({ ...base, qtySupplied: "100", contractDueDate: "2020-01-01" }, today)).toBe("green");
+    expect(lineStatus({ ...base, qtySupplied: "0" }, today)).toBe("neutral");
+    // Invoiced in full is sent, not arrived: green still waits for the carrier.
+    const invoiced = { ...base, qtySupplied: "100", qtySuppliedSource: "document", bol: "1Z999" };
+    expect(lineStatus(invoiced, today)).toBe("blue");
+    expect(lineStatus({ ...invoiced, shipmentStatus: "delivered" }, today)).toBe("green");
+    // A person's explicit status still outranks everything.
+    expect(lineStatus({ ...part, manualStatus: "הגיע" }, today)).toBe("green");
+  });
+
   it("manual override wins over everything", () => {
     expect(lineStatus({ ...base, manualStatus: "הגיע", contractDueDate: "2020-01-01" }, today)).toBe("green");
     expect(lineStatus({ ...base, manualStatus: "סופק חלקי", bol: "XYZ" }, today)).toBe("orange");
