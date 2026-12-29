@@ -41,7 +41,7 @@ const SERVER_INFO = {
  * Shown to the agent right after connecting. This is where the workflow lives,
  * so a scheduled task does not have to be told it again in every prompt.
  */
-const INSTRUCTIONS = `שרת ההזמנות של AMT. יש כאן שתי משימות נפרדות, ובכל הרצה מבצעים רק את זו שהתבקשה: **מעקב שטרי מטען** (סעיפים א–ג) או **מחירי קנייה** (הסעיף האחרון).
+const INSTRUCTIONS = `שרת ההזמנות של AMT. יש כאן שתי משימות נפרדות, ובכל הרצה מבצעים רק את זו שהתבקשה: **מעקב שטרי מטען** (סעיפים א–ג) או **מחירי קנייה** (הסעיף האחרון). הרצה שהתבקשה רק לעדכונים מהמייל מבצעת את סעיף ג בלבד.
 
 # מעקב שטרי מטען — שלושה שלבים בכל הרצה, בסדר הזה:
 
@@ -64,6 +64,7 @@ const INSTRUCTIONS = `שרת ההזמנות של AMT. יש כאן שתי משי�
    - bol — הודעת משלוח / שטר מטען / AWB / tracking. שלח את המספר ב-bol (והשרת גם ירשום אותו על השורות הפתוחות של ההזמנה). **משלוח חלקי** שמפרט אילו פריטים נשלחו — שלח את מק"טי היצרן שלהם ב-pns, ושטר המטען יירשם רק עליהם.
    - delay — עיכוב באספקה, דחיית מועד, backorder, lead time חדש. אם נמסר מועד חדש — newDate.
    - payment_request — בקשה לתשלום: proforma, דרישת תשלום מראש, חשבונית לתשלום, תזכורת תשלום.
+   - action_required — הספק מחכה לפעולה שלנו שאינה תשלום: מסמך או חתימה (למשל End User Statement), אישור, תשובה לשאלה, פער במק"ט, בכמות או במחיר, ביטול או הפסקת ייצור. אם כבר ענינו בשרשור והעניין נסגר — אל תדווח.
    מייל שאינו אחד מאלה (אישור הזמנה רגיל, פרסומת) — אל תדווח.
 9. דווח ב-mail_updates_submit: poNumber, kind, emailId, threadId, subject, from, receivedAt, ו-quote = המשפט מהמייל שמראה במה מדובר. מייל אחד על כמה הזמנות רכש → עדכון לכל אחת.
 
@@ -215,7 +216,8 @@ export const TOOLS: McpTool[] = [
       "Records what a supplier wrote about a purchase order, so it shows on the management dashboard until a person handles it. Send one object or an array under `updates`. " +
       "`kind` is one of: 'bol' (shipping notification / bill of lading / AWB — put the tracking number in `bol`; it is ALSO written onto the PO's open lines that still lack one, through the same guard as bol_submit_matches; for a PARTIAL shipment list the P/Ns it carried in `pns` and only those lines get it), " +
       "'delay' (late delivery, rescheduled ship date, backorder — put a new date in `newDate` when the mail gives one), " +
-      "'payment_request' (pro-forma, prepayment request, invoice to pay, payment reminder). Do not report anything else. " +
+      "'payment_request' (pro-forma, prepayment request, invoice to pay, payment reminder), " +
+      "'action_required' (the supplier is waiting on us for something other than payment: a document or signature, an approval, an answer, a P/N, quantity or price mismatch, a cancellation or end-of-life notice). Do not report anything else. " +
       "`poNumber`, `kind` and `emailId` are required; include `threadId`, `subject`, `from`, `receivedAt` (yyyy-mm-dd) and `quote` — the sentence that shows what the mail is about, which is what a person reads instead of opening the mail. " +
       "One mail about several POs → one update per PO. Reporting the same mail again is harmless (recorded once). A PO number no order line carries is skipped and reported back. " +
       "Returns { ok, recorded, duplicates, skipped, results, bol } — `bol` is the bill-of-lading write report.",

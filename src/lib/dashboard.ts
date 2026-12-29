@@ -348,6 +348,13 @@ export function buildDashboard(input: DashboardInput): DashboardData {
       tone: "danger",
     },
     {
+      id: "mail-action",
+      label: "ספקים שמחכים לפעולה שלנו — מסמך, אישור, תשובה או פער בהזמנה",
+      count: input.mailUpdates?.action_required ?? 0,
+      href: "/updates?kind=action_required",
+      tone: "danger",
+    },
+    {
       id: "mail-payment",
       label: "בקשות לתשלום מספקים שהתקבלו במייל",
       count: input.mailUpdates?.payment_request ?? 0,
