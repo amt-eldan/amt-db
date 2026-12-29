@@ -15,7 +15,7 @@
 import { poKey } from "./courier-match";
 
 /** What the tracking task may report through mail_updates_submit. */
-export const REPORTED_MAIL_KINDS = ["bol", "delay", "payment_request"] as const;
+export const REPORTED_MAIL_KINDS = ["bol", "delay", "payment_request", "action_required"] as const;
 
 /** Plus 'buy_price', which only the price update itself raises (./purchase-price-write). */
 export const MAIL_UPDATE_KINDS = [...REPORTED_MAIL_KINDS, "buy_price"] as const;
@@ -25,6 +25,7 @@ export const MAIL_UPDATE_LABELS: Record<MailUpdateKind, string> = {
   bol: "שטר מטען",
   delay: "עיכוב באספקה",
   payment_request: "בקשה לתשלום",
+  action_required: "דורש טיפול",
   buy_price: "מחיר קנייה",
 };
 
@@ -50,5 +51,5 @@ export function gmailLink(threadId: string | null, messageId: string): string | 
 export type MailUpdateCounts = Record<MailUpdateKind, number>;
 
 export function emptyMailUpdateCounts(): MailUpdateCounts {
-  return { bol: 0, delay: 0, payment_request: 0, buy_price: 0 };
+  return { bol: 0, delay: 0, payment_request: 0, action_required: 0, buy_price: 0 };
 }

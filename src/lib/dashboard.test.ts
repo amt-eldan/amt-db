@@ -354,13 +354,14 @@ describe("buildDashboard — documents", () => {
 });
 
 describe("supplier mail alerts", () => {
-  it("raises unhandled delays, payment requests and new bills of lading, worst first", () => {
+  it("raises unhandled delays, required actions, payment requests and new bills of lading, worst first", () => {
     const data = buildDashboard(
-      input({ mailUpdates: { delay: 2, payment_request: 1, bol: 3, buy_price: 4 } }),
+      input({ mailUpdates: { delay: 2, payment_request: 1, action_required: 1, bol: 3, buy_price: 4 } }),
     );
     const mail = data.alerts.filter((a) => a.id.startsWith("mail-"));
     expect(mail.map((a) => [a.id, a.count, a.tone, a.href])).toEqual([
       ["mail-delay", 2, "danger", "/updates?kind=delay"],
+      ["mail-action", 1, "danger", "/updates?kind=action_required"],
       ["mail-buy-price", 4, "warning", "/updates?kind=buy_price"],
       ["mail-payment", 1, "warning", "/updates?kind=payment_request"],
       ["mail-bol", 3, "info", "/updates?kind=bol"],
@@ -368,7 +369,7 @@ describe("supplier mail alerts", () => {
   });
 
   it("says nothing when every update was handled", () => {
-    const data = buildDashboard(input({ mailUpdates: { delay: 0, payment_request: 0, bol: 0, buy_price: 0 } }));
+    const data = buildDashboard(input({ mailUpdates: { delay: 0, payment_request: 0, action_required: 0, bol: 0, buy_price: 0 } }));
     expect(data.alerts.some((a) => a.id.startsWith("mail-"))).toBe(false);
   });
 });

@@ -408,7 +408,8 @@ export type BolCorrectionInput = z.infer<typeof bolCorrectionInput>;
 
 /**
  * One thing a supplier wrote to us about a purchase order, as the scheduled task
- * reports it: a bill of lading, a delayed delivery, or a request for payment.
+ * reports it: a bill of lading, a delayed delivery, a request for payment, or
+ * something else the supplier is waiting on us for.
  *
  * Keyed by `poNumber` rather than a line, because that is what the mail quotes and
  * because one purchase order is often several lines. `emailId` is required: the

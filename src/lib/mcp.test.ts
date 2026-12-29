@@ -293,6 +293,17 @@ describe("supplier mail about purchase orders", () => {
     );
   });
 
+  it("accepts action_required, for what the supplier is waiting on us for", async () => {
+    recordMailUpdates.mockResolvedValue({ ok: true, recorded: 1 });
+    await call("mail_updates_submit", {
+      updates: { poNumber: "4500012345", kind: "action_required", emailId: "18fabd" },
+    });
+    expect(recordMailUpdates).toHaveBeenCalledWith(
+      [expect.objectContaining({ poNumber: "4500012345", kind: "action_required" })],
+      "agent",
+    );
+  });
+
   it("rejects a kind it does not know rather than recording noise", async () => {
     const result = toolPayload(
       await call("mail_updates_submit", {

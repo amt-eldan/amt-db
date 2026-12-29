@@ -30,12 +30,13 @@ const KIND_STYLES: Record<MailUpdateKind, string> = {
   bol: "bg-blue-500/15 text-blue-700 dark:text-blue-400",
   delay: "bg-red-500/15 text-red-700 dark:text-red-400",
   payment_request: "bg-amber-500/15 text-amber-700 dark:text-amber-500",
+  action_required: "bg-orange-500/15 text-orange-700 dark:text-orange-400",
   buy_price: "bg-violet-500/15 text-violet-700 dark:text-violet-400",
 };
 
 /**
- * What suppliers wrote about our purchase orders: shipping notices, delays and
- * payment requests, as the scheduled task read them from the orders mailbox.
+ * What suppliers wrote about our purchase orders: shipping notices, delays,
+ * payment requests and anything else waiting on us, as the scheduled task read them from the orders mailbox.
  *
  * The screen is a to-do list. Every row stays "לטיפול" — and counted on the
  * dashboard — until someone marks it handled; handled rows are one switch away
@@ -102,7 +103,7 @@ export function UpdatesView({
           <h1 className="text-2xl font-bold">עדכונים מהמייל</h1>
           <p className="text-xs text-muted-foreground">
             מה שהספקים כתבו על הזמנות הרכש — שטרי מטען, עיכובים באספקה, בקשות
-            לתשלום ומחירי קנייה שצריך לבדוק. נקרא מתיבת
+            לתשלום, עניינים שדורשים טיפול שלנו ומחירי קנייה שצריך לבדוק. נקרא מתיבת
             ההזמנות על ידי המשימה המתוזמנת ונשאר כאן עד שמסמנים &quot;טופל&quot;.
           </p>
         </div>
